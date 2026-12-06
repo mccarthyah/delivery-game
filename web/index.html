@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
+		<meta name="description" content="Sometime Between 11 and 3 — a 2.5D delivery game. You've got until 3 o'clock.">
+		<title>$GODOT_PROJECT_NAME</title>
+		<style>
+			html, body, #canvas {
+				margin: 0;
+				padding: 0;
+				border: 0;
+			}
+
+			body {
+				color: #2f2a26;
+				background-color: #f5edda;
+				overflow: hidden;
+				touch-action: none;
+				font-family: Georgia, "Times New Roman", serif;
+			}
+
+			#canvas {
+				display: block;
+				background-color: #f5edda;
+				width: 100vw;
+				height: 100vh;
+				touch-action: none;
+				-webkit-user-select: none;
+				user-select: none;
+				-webkit-tap-highlight-color: transparent;
+			}
+
+			#canvas:focus {
+				outline: none;
+			}
+
+			#status {
+				position: absolute;
+				inset: 0;
+				display: flex;
+				flex-direction: column;
+				justify-content: center;
+				align-items: center;
+				background-color: $GODOT_SPLASH_COLOR;
+				visibility: hidden;
+				z-index: 2;
+			}
+
+			#status .kicker {
+				font-size: 13px;
+				letter-spacing: 3px;
+				text-transform: uppercase;
+				color: #7a6f66;
+				margin-bottom: 10px;
+			}
+
+			#status .wordmark {
+				font-size: 30px;
+				font-weight: 700;
+				line-height: 1.05;
+				text-align: center;
+			}
+
+			#status .wordmark strong {
+				display: block;
+				font-size: 56px;
+				color: $GODOT_SPLASH_COLOR;
+				color: #d06a4b;
+			}
+
+			#status-splash {
+				display: none;
+			}
+
+			#status-progress, #status-notice {
+				max-width: 520px;
+			}
+
+			#status-progress {
+				display: none;
+				width: 220px;
+				height: 6px;
+				margin-top: 24px;
+				border: 0;
+				border-radius: 3px;
+				background-color: #e6dcce;
+				overflow: hidden;
+				appearance: none;
+				-webkit-appearance: none;
+			}
+
+			#status-progress::-webkit-progress-bar {
+				background-color: #e6dcce;
+			}
+
+			#status-progress::-webkit-progress-value {
+				background-color: #d06a4b;
+			}
+
+			#status-progress::-moz-progress-bar {
+				background-color: #d06a4b;
+			}
+
+			#status-notice {
+				display: none;
+				margin: 20px 2rem 0;
+				padding: 1rem 1.2rem;
+				border-radius: 6px;
+				background-color: #f0dcc8;
+				color: #8a3c22;
+				font-family: "Noto Sans", "Droid Sans", Arial, sans-serif;
+				font-size: 15px;
+				line-height: 1.4;
+				text-align: center;
+			}
+
+			.footer {
+				position: absolute;
+				bottom: 16px;
+				left: 0;
+				right: 0;
+				text-align: center;
+				font-size: 12px;
+				letter-spacing: 1px;
+				color: #a2968a;
+				z-index: 3;
+				pointer-events: none;
+			}
+		</style>
+		$GODOT_HEAD_INCLUDE
+	</head>
+	<body>
+		<canvas id="canvas">
+			Your browser does not support the canvas tag.
+		</canvas>
+
+		<noscript>
+			Your browser does not support JavaScript.
+		</noscript>
+
+		<div id="status">
+			<div class="kicker">a delivery game</div>
+			<div class="wordmark">Sometime Between<strong>11 and 3</strong></div>
+			<img id="status-splash" class="$GODOT_SPLASH_CLASSES" src="$GODOT_SPLASH" alt="">
+			<progress id="status-progress"></progress>
+			<div id="status-notice"></div>
+		</div>
+
+		<div class="footer" id="footer">WASD to drive &middot; Shift for turbo &middot; Tab to switch rides &middot; Esc to pause</div>
+
+		<script src="$GODOT_URL"></script>
+		<script>
+const GODOT_CONFIG = $GODOT_CONFIG;
+const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
+const engine = new Engine(GODOT_CONFIG);
+
+(function () {
+	const statusOverlay = document.getElementById('status');
+	const statusProgress = document.getElementById('status-progress');
+	const statusNotice = document.getElementById('status-notice');
+
+	let initializing = true;
+	let statusMode = '';
+
+	function setStatusMode(mode) {
+		if (statusMode === mode || !initializing) {
+			return;
+		}
+		if (mode === 'hidden') {
+			statusOverlay.remove();
+			initializing = false;
+			return;
+		}
+		statusOverlay.style.visibility = 'visible';
+		statusProgress.style.display = mode === 'progress' ? 'block' : 'none';
+		statusNotice.style.display = mode === 'notice' ? 'block' : 'none';
+		statusMode = mode;
+	}
+
+	function setStatusNotice(text) {
+		while (statusNotice.lastChild) {
+			statusNotice.removeChild(statusNotice.lastChild);
+		}
+		const lines = text.split('\n');
+		lines.forEach((line) => {
+			statusNotice.appendChild(document.createTextNode(line));
+			statusNotice.appendChild(document.createElement('br'));
+		});
+	}
+
+	function displayFailureNotice(err) {
+		console.error(err);
+		if (err instanceof Error) {
+			setStatusNotice(err.message);
+		} else if (typeof err === 'string') {
+			setStatusNotice(err);
+		} else {
+			setStatusNotice('An unknown error occurred.');
+		}
+		setStatusMode('notice');
+		initializing = false;
+	}
+
+	const missing = Engine.getMissingFeatures({
+		threads: GODOT_THREADS_ENABLED,
+	});
+
+	if (missing.length !== 0) {
+		const missingMsg = 'Error\nThe following features required to run Godot projects on the Web are missing:\n';
+		displayFailureNotice(missingMsg + missing.join('\n'));
+	} else {
+		setStatusMode('progress');
+		engine.startGame({
+			'onProgress': function (current, total) {
+				if (current > 0 && total > 0) {
+					statusProgress.value = current;
+					statusProgress.max = total;
+				} else {
+					statusProgress.removeAttribute('value');
+					statusProgress.removeAttribute('max');
+				}
+			},
+		}).then(() => {
+			setStatusMode('hidden');
+			const canvas = document.getElementById('canvas');
+			canvas.focus();
+			// Touch devices get their controls drawn by the game itself, so the
+			// footer swaps to touch wording and the canvas keeps pointer focus.
+			if ('ontouchstart' in window || navigator.maxTouchPoints > 0) {
+				document.getElementById('footer').textContent =
+					'Left stick drives \u00b7 TURBO holds a boost \u00b7 Ride switches wheels';
+			}
+			window.addEventListener('pointerdown', () => canvas.focus(), { passive: true });
+		}, displayFailureNotice);
+	}
+}());
+		</script>
+	</body>
+</html>

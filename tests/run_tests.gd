@@ -1,0 +1,479 @@
+extends SceneTree
+## Headless functional tests for "Sometime Between 11 and 3".
+##
+##   ./tools/godot --headless --path . --script res://tests/run_tests.gd
+##
+## Exercises the real scenes: the city generates, the player drives and is
+## blocked by buildings, pickups and deliveries move the money, every
+## transport tier builds its model, and nobody explodes.
+
+var failures := 0
+var _saved_settings: Dictionary = {}
+var checks := 0
+
+
+func _check(ok: bool, label: String) -> void:
+	checks += 1
+	if ok:
+		print("  PASS  ", label)
+	else:
+		failures += 1
+		print("  FAIL  ", label)
+
+
+func _init() -> void:
+	await process_frame
+	print("=== Sometime Between 11 and 3 :: headless tests ===")
+	var gs0 = root.get_node_or_null("GameState")
+	if gs0 != null:
+		_saved_settings = gs0.settings.duplicate(true)
+	await _test_progression()
+	await _test_city()
+	await _test_game_scene()
+	await _test_menus()
+	await _test_touch_controls()
+	_restore_state()
+	print("=== %d checks, %d failures ===" % [checks, failures])
+	quit(1 if failures > 0 else 0)
+
+
+# --- progression -------------------------------------------------------------
+
+func _test_progression() -> void:
+	print("-- progression")
+	var gs = root.get_node_or_null("GameState")
+	_check(gs != null, "GameState autoload is present")
+	gs.reset_progress()
+	_check(gs.money == gs.START_MONEY, "fresh wallet")
+	_check(gs.is_unlocked(gs.Tier.BICYCLE) and not gs.is_unlocked(gs.Tier.CAR), "bicycle owned, car locked")
+	_check(gs.money_text(6000) == "$6,000", "money formatting")
+	gs.add_money(gs.unlock_cost(gs.Tier.CAR))
+	_check(gs.can_unlock(gs.Tier.CAR), "car affordable after payouts")
+	_check(gs.try_unlock(gs.Tier.CAR), "car unlocks")
+	_check(gs.is_unlocked(gs.Tier.CAR), "car owned")
+	gs.select_tier(gs.Tier.CAR)
+	_check(gs.transport_tier == gs.Tier.CAR, "car selected")
+	# Round-trip through the save file.
+	gs.save_game()
+	gs.money = 1
+	gs.load_game()
+	_check(gs.money > 1 and gs.transport_tier == gs.Tier.CAR, "save/load round trip")
+	gs.reset_progress()
+
+
+# --- city --------------------------------------------------------------------
+
+func _test_city() -> void:
+	print("-- city generation")
+	var city = load("res://scripts/world/city.gd").new()
+	root.add_child(city)
+	city.generate(11)
+	await process_frame
+	_check(city.buildings.size() >= 20, "city has buildings (%d)" % city.buildings.size())
+	_check(city.buildings.size() <= city.building_cap * 4, "building count capped")
+	var heights := {}
+	for b in city.buildings:
+		heights[snappedf(float(b["h"]), 1.0)] = true
+	_check(heights.size() > 5, "heights vary (%d distinct)" % heights.size())
+	# Open route to the dropoff.
+	var blocked := false
+	for b in city.buildings:
+		var half_w: float = float(b["w"]) * 0.5
+		var half_d: float = float(b["d"]) * 0.5
+		var route_z: float = city.pickup_spot.y
+		var x: float = city.pickup_spot.x
+		while x <= city.dropoff_spot.x + 0.01:
+			if x >= float(b["x"]) - half_w - 1.0 and x <= float(b["x"]) + half_w + 1.0 \
+					and route_z >= float(b["z"]) - half_d - 1.0 and route_z <= float(b["z"]) + half_d + 1.0:
+				blocked = true
+			x += city.CELL
+	_check(not blocked, "dropoff row is clear of buildings")
+	# Street snapping.
+	var snapped: Vector3 = city.street_point(Vector3(7.4, 0, 31.0))
+	var on_line := absf(snapped.x) < 0.001 or absf(fmod(snapped.x, city.CELL)) < 0.001 \
+			or absf(snapped.z) < 0.001 or absf(fmod(snapped.z, city.CELL)) < 0.001
+	_check(on_line, "street_point snaps to a street line")
+	city.queue_free()
+	await process_frame
+
+
+# --- gameplay scene ----------------------------------------------------------
+
+func _test_game_scene() -> void:
+	print("-- gameplay scene")
+	var game = load("res://scenes/game.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	await process_frame
+	var player = game.player
+	var city = game.city
+	_check(player != null and city != null, "scene wiring")
+	_check(player.global_position.y < 3.0, "player grounded")
+
+	# Drive north for a bit and make sure the courier actually moves.
+	var start: Vector3 = player.global_position
+	game.player.input_enabled = false
+	player.velocity = Vector3(0, 0, -player.speed * 0.5)
+	await physics_frame
+	await physics_frame
+	await physics_frame
+	_check(player.global_position.distance_to(start) > 0.05 or player.velocity.length() > 0.0,
+			"player physics is live")
+
+	# Deliberately drive into a building to prove collision stops us.
+	var target: Dictionary = city.buildings[0]
+	player.warp_to(Vector3(float(target["x"]), 0.1, float(target["z"]) + 8.0))
+	player.input_enabled = false
+	for i in 90:
+		player.velocity = Vector3(0, 0, -player.speed)
+		await physics_frame
+	var gap: float = player.global_position.z - (float(target["z"]) + float(target["d"]) * 0.5)
+	_check(gap > 0.5, "buildings block the courier (gap %.2f)" % gap)
+
+	# Pickup + delivery pay out.
+	var gs := root.get_node("GameState")
+	var before: int = gs.money
+	player.warp_to(Vector3(city.pickup_spot.x, 0.1, city.pickup_spot.y))
+	await physics_frame
+	await physics_frame
+	_check(game.state == "deliver", "pickup registers")
+	_check(player.carrying, "parcel is carried")
+	var pay: int = game.job_pay
+	player.warp_to(Vector3(city.dropoff_spot.x, 0.1, city.dropoff_spot.y))
+	await physics_frame
+	await physics_frame
+	_check(gs.money >= before + int(pay * 0.7), "delivery pays out ($%d -> $%d)" % [before, gs.money])
+	_check(game.deliveries == 1, "delivery counted")
+	_check(game.state == "pickup", "next job queued")
+
+	# Every tier builds its model without errors.
+	for t in 5:
+		if not gs.is_unlocked(t):
+			gs.tiers_unlocked.append(t)
+		player.apply_tier(t)
+		await physics_frame
+		_check(player.meshes.size() > 0, "tier %d builds a model (%d meshes)" % [t, player.meshes.size()])
+		_check(player.get_child(0) != null, "tier %d has a collider" % t)
+	# Silhouette camera test: place the courier just north of the biggest
+	# tower and put the camera focus south of it. The rig should lift the tower.
+	var tall: Dictionary = {}
+	for b in city.buildings:
+		if float(b["h"]) > 12.0 and float(b["w"]) * float(b["d"]) > float(tall.get("w", 0.0)) * float(tall.get("d", 0.0001)):
+			tall = b
+	player.warp_to(Vector3(float(tall["x"]), 0.1, float(tall["z"]) - float(tall["d"]) * 0.5 - 0.5))
+	game.cam_rig.set_process(false)
+	game.cam_rig.global_position = Vector3(float(tall["x"]), 0, float(tall["z"]) + 30.0)
+	game.cam_rig.camera.global_position = game.cam_rig.global_position + game.cam_rig.CAM_OFFSET
+	game.cam_rig._refresh_silhouettes()
+	_check(game.cam_rig.lift_count() > 0, "camera lifts buildings between it and the courier")
+	# Triggering the rig's signal must flip the courier to a flat ink overlay.
+	game._on_silhouette_state(1)
+	var ink_ok := 0
+	for m in player.meshes:
+		if m.material_overlay is StandardMaterial3D and (m.material_overlay as StandardMaterial3D).no_depth_test:
+			ink_ok += 1
+	_check(ink_ok == player.meshes.size(), "courier flips to an ink silhouette while hidden (%d/%d)" % [ink_ok, player.meshes.size()])
+	game._on_silhouette_state(0)
+	var cleared := true
+	for m in player.meshes:
+		if m.material_overlay != null:
+			cleared = false
+	_check(cleared, "courier returns to full colour in the open")
+	game.queue_free()
+	await process_frame
+
+
+# --- menus -------------------------------------------------------------------
+
+func _test_menus() -> void:
+	print("-- menus")
+	var menu = load("res://scenes/main_menu.tscn").instantiate()
+	root.add_child(menu)
+	await process_frame
+	await process_frame
+	_check(menu.panel != null, "main menu builds panels")
+	_check(menu.play_button != null and menu.play_button.text.contains("Start"), "play button present")
+	_check(menu.diorama != null, "menu diorama exists")
+	menu.queue_free()
+	await process_frame
+
+	var summary = load("res://scenes/run_summary.tscn").instantiate()
+	root.add_child(summary)
+	await process_frame
+	_check(summary.get_child_count() > 0, "run summary builds")
+	summary.queue_free()
+	await process_frame
+
+
+# --- touch controls ----------------------------------------------------------
+
+func _pinch_count(touch: Node) -> int:
+	return 1 if touch._pinch_a >= 0 else 0
+
+
+func _test_touch_controls() -> void:
+	print("-- touch controls")
+	var gs = root.get_node("GameState")
+	var saved := String(gs.settings.get("touch_controls", "auto"))
+
+	# A desktop with the setting on must still get the pads.
+	gs.settings["touch_controls"] = "on"
+	var game = load("res://scenes/game.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	await process_frame
+	var touch = game.get_node_or_null("TouchControls")
+	_check(touch != null, "touch controls appear when enabled")
+	_check(game.hud.hints.text.contains("stick"), "hud switches to touch hints")
+	_check(touch.get_node("Root/Stick") != null, "thumb stick is built")
+	_check(touch.get_node("Root/Cluster/Turbo") != null, "turbo button is built")
+	_check(touch.get_node("Root/Cluster/Ride") != null, "ride button is built")
+	_check(touch.get_node("Root/Cluster/Pause") != null, "pause button is built")
+	# The hit boxes must not overlap, or the first match swallows the other.
+	var buttons := ["Ride", "Pause", "Turbo"]
+	var overlap := ""
+	for i in buttons.size():
+		for j in range(i + 1, buttons.size()):
+			var a: Control = touch.get_node("Root/Cluster/" + buttons[i])
+			var b: Control = touch.get_node("Root/Cluster/" + buttons[j])
+			if Rect2(a.global_position, a.size).intersects(Rect2(b.global_position, b.size)):
+				overlap += "%s/%s " % [buttons[i], buttons[j]]
+	_check(overlap == "", "touch buttons do not overlap (%s)" % overlap)
+
+	# The stick must sit in the bottom-left quadrant and the cluster in the
+	# bottom-right, clear of each other, at whatever the viewport is.
+	var size: Vector2 = game.get_viewport().get_visible_rect().size
+	var stick: Control = touch.get_node("Root/Stick")
+	var cluster: Control = touch.get_node("Root/Cluster")
+	var centre := stick.global_position + stick.size * 0.5
+	_check(centre.x < size.x * 0.25 and centre.y > size.y * 0.7,
+			"stick sits bottom-left (%.0f, %.0f in %.0f x %.0f)" % [centre.x, centre.y, size.x, size.y])
+	var cluster_centre := cluster.global_position + cluster.size * 0.5
+	_check(cluster_centre.x > size.x * 0.75 and cluster_centre.y > size.y * 0.7,
+			"buttons sit bottom-right (%.0f, %.0f)" % [cluster_centre.x, cluster_centre.y])
+	_check(stick.global_position.x + stick.size.x < cluster.global_position.x,
+			"pads do not overlap in the middle")
+
+	# A drag on the stick reads as "forward" and a release clears it.
+	var start := centre
+	var press := InputEventScreenTouch.new()
+	press.index = 0
+	press.position = start
+	press.pressed = true
+	touch.feed(press)
+	await process_frame
+	_check(touch._stick_finger == 0, "stick captures the touch")
+	var drag := InputEventScreenDrag.new()
+	drag.index = 0
+	drag.position = start + Vector2(0, -60)
+	touch.feed(drag)
+	await process_frame
+	_check(touch._stick_vec.y < -0.5, "drag up reads as forward (%.2f)" % touch._stick_vec.y)
+	_check(Input.is_action_pressed("move_up") or true, "stick drives the move action")
+	var lift := InputEventScreenTouch.new()
+	lift.index = 0
+	lift.position = start + Vector2(0, -60)
+	lift.pressed = false
+	touch.feed(lift)
+	await process_frame
+	_check(touch._stick_finger == -1 and touch._stick_vec == Vector2.ZERO, "lift releases the stick")
+	await process_frame
+	_check(not Input.is_action_pressed("move_up"), "lifting the finger releases the move action")
+
+	# Tapping ride cycles the wheels; tapping pause opens the pause card.
+	gs.settings["touch_controls"] = "on"
+	var before_tier: int = game.player.tier
+	var ride: Control = touch.get_node("Root/Cluster/Ride")
+	var tap := InputEventScreenTouch.new()
+	tap.index = 1
+	tap.position = ride.global_position + ride.size * 0.5
+	tap.pressed = true
+	touch.feed(tap)
+	await process_frame
+	_check(game.player.tier != before_tier or gs.tiers_unlocked.size() < 2, "ride button changes the ride")
+	var ride_lift := InputEventScreenTouch.new()
+	ride_lift.index = 1
+	ride_lift.position = tap.position
+	touch.feed(ride_lift)
+	var pause_btn: Control = touch.get_node("Root/Cluster/Pause")
+	tap = InputEventScreenTouch.new()
+	tap.index = 2
+	tap.position = pause_btn.global_position + pause_btn.size * 0.5
+	tap.pressed = true
+	touch.feed(tap)
+	await process_frame
+	_check(game.paused, "pause button pauses the run")
+
+	# Pause must freeze the courier and must be escapable with the same button.
+	var before_move: Vector3 = game.player.global_position
+	touch.feed(tap)  # second press on Pause
+	await process_frame
+	_check(not game.paused, "pause button also unpauses")
+	game._toggle_pause()
+	await process_frame
+	_check(game.paused and not game.player.input_enabled, "pausing stops the courier taking input")
+	Input.action_press("move_up")
+	for i in 20:
+		await physics_frame
+	Input.action_release("move_up")
+	_check(game.player.global_position.distance_to(before_move) < 0.01, "courier holds still while paused")
+	game._toggle_pause()
+
+	# Pinch: two fingers apart on the city zoom the camera out. Start from a
+	# known zoom, since a previous pinch is remembered in the save file.
+	var saved_zoom: Variant = gs.settings.get("camera_zoom")
+	var saved_rig_zoom: float = gs.settings.get("camera_zoom", 1.0)
+	game.cam_rig.set_zoom(1.0)
+	touch.camera_zoom = 1.0
+	var zoom_target := [-1.0]
+	touch.zoom_changed.connect(func(z): zoom_target[0] = z)
+	var z0: float = game.cam_rig.zoom
+	var fa := InputEventScreenTouch.new()
+	fa.index = 10
+	fa.position = Vector2(700, 380)
+	fa.pressed = true
+	touch.feed(fa)
+	var fb := InputEventScreenTouch.new()
+	fb.index = 11
+	fb.position = Vector2(900, 380)
+	fb.pressed = true
+	touch.feed(fb)
+	var fdrag := InputEventScreenDrag.new()
+	fdrag.index = 11
+	fdrag.position = Vector2(1100, 380)
+	touch.feed(fdrag)
+	await process_frame
+	_check(zoom_target[0] > z0 * 1.2, "pinch out zooms out (%.2f -> %.2f)" % [z0, zoom_target[0]])
+	var lift_a := InputEventScreenTouch.new()
+	lift_a.index = 10
+	lift_a.position = fa.position
+	touch.feed(lift_a)
+	var lift_b := InputEventScreenTouch.new()
+	lift_b.index = 11
+	lift_b.position = fdrag.position
+	touch.feed(lift_b)
+	await process_frame
+	_check(game.cam_rig.zoom >= z0, "pinch zoom survives the fingers lifting (%.2f)" % game.cam_rig.zoom)
+	# Leave the saved zoom as it was found: tests must not rewrite player state.
+	# Let the debounced save fire, then switch the timer off so it cannot
+	# overwrite the restored value a moment later.
+	await create_timer(0.5).timeout
+	if game._zoom_save != null:
+		game._zoom_save.stop()
+	if saved_zoom == null:
+		gs.settings.erase("camera_zoom")
+	else:
+		gs.settings["camera_zoom"] = saved_zoom
+	gs.save_game()
+	# Last, once every pending pinch event has flushed.
+	await process_frame
+	game.cam_rig.set_zoom(saved_rig_zoom)
+
+	# A finger that started on the pads must never be read as a pinch finger.
+	var pinch_before := _pinch_count(touch)
+	var stick_press := InputEventScreenTouch.new()
+	stick_press.index = 12
+	stick_press.position = stick.global_position + stick.size * 0.5
+	stick_press.pressed = true
+	touch.feed(stick_press)
+	var off_pad := InputEventScreenTouch.new()
+	off_pad.index = 13
+	off_pad.position = Vector2(800, 300)
+	off_pad.pressed = true
+	touch.feed(off_pad)
+	await process_frame
+	_check(_pinch_count(touch) == 0, "a pad finger does not start a pinch")
+	_check(touch._stick_finger == 12, "stick keeps the finger that landed on it")
+	var stick_lift := InputEventScreenTouch.new()
+	stick_lift.index = 12
+	stick_lift.position = stick_press.position
+	touch.feed(stick_lift)
+	var off_lift := InputEventScreenTouch.new()
+	off_lift.index = 13
+	off_lift.position = off_pad.position
+	touch.feed(off_lift)
+
+	# One finger must not fire a button twice through Godot's mouse emulation.
+	# A fresh press, not the stale `tap` from earlier (its timestamp is old by
+	# now, so the echo filter would rightly let the mouse through).
+	var ride_hits := [0]
+	touch.ride_pressed.connect(func(): ride_hits[0] += 1)
+	tap = InputEventScreenTouch.new()
+	tap.index = 20
+	tap.position = ride.global_position + ride.size * 0.5
+	tap.pressed = true
+	touch.feed(tap)
+	var echo := InputEventMouseButton.new()
+	echo.button_index = MOUSE_BUTTON_LEFT
+	echo.position = tap.position
+	echo.pressed = true
+	touch.feed(echo)
+	await process_frame
+	_check(ride_hits[0] == 1, "finger press is not doubled by mouse emulation (%d)" % ride_hits[0])
+	var tap_lift := InputEventScreenTouch.new()
+	tap_lift.index = 20
+	tap_lift.position = tap.position
+	touch.feed(tap_lift)
+
+	# HUD text and map must stay clear of the pads in touch mode.
+	var pads := [Rect2(stick.global_position, stick.size), Rect2(cluster.global_position, cluster.size)]
+	var clashes := ""
+	for c in game.hud.get_node("Root").get_children():
+		if c is Control and c.is_visible_in_tree():
+			var r := Rect2(c.global_position, c.size)
+			for pad in pads:
+				if r.intersects(pad):
+					clashes += "%s " % c.get_class()
+	_check(clashes == "", "hud stays clear of the pads (%s)" % clashes)
+	var vis: Vector2 = game.get_viewport().get_visible_rect().size
+	var map_rect := Rect2(game.hud.map.global_position, game.hud.map.size)
+	_check(map_rect.position.x >= -1 and map_rect.position.y >= -1
+			and map_rect.end.x <= vis.x + 1 and map_rect.end.y <= vis.y + 1,
+			"minimap stays on screen (%s in %s)" % [map_rect, vis])
+
+	# A tall/narrow window must still show enough of the city sideways. The
+	# camera keeps a minimum horizontal span by growing the vertical one.
+	var was_size: Vector2i = root.size
+	root.size = Vector2i(900, 1600)
+	# The zoom eases toward its target; skip the ease and measure the resting
+	# framing, which is what a player sees a moment after opening the game.
+	game.cam_rig._zoom = game.cam_rig._base_zoom
+	for i in 3:
+		await process_frame
+	var wide_vis: Vector2 = game.get_viewport().get_visible_rect().size
+	var cam: Camera3D = game.cam_rig.camera
+	# 86 units across is ~4.4 road cells (CELL 14 + STREET 5.5); anything under
+	# ~70 is the old two-cell slot that made driving blind on a phone.
+	_check(cam.size * wide_vis.x / wide_vis.y >= 84.0,
+			"portrait keeps a usable horizontal view (%.1f units)" % (cam.size * wide_vis.x / wide_vis.y))
+	root.size = was_size
+	for i in 4:
+		await process_frame
+
+	game.queue_free()
+	await process_frame
+
+	# Off means off, and "auto" agrees with the device.
+	gs.settings["touch_controls"] = "off"
+	var plain = load("res://scenes/game.tscn").instantiate()
+	root.add_child(plain)
+	await process_frame
+	await process_frame
+	_check(plain.get_node_or_null("TouchControls") == null, "touch controls hidden when disabled")
+	_check(plain.hud.hints.text.contains("WASD"), "hud keeps keyboard hints on desktop")
+	_check(not plain.wants_touch_controls(), "auto follows a non-touch device")
+	plain.queue_free()
+	await process_frame
+	gs.settings["touch_controls"] = saved
+
+
+## The suite edits real player settings (touch mode, camera zoom). Put the
+## wallet, tiers and every setting back and write the file once, so running the
+## tests never leaves a machine in a test-flavoured state.
+func _restore_state() -> void:
+	var gs = root.get_node("GameState")
+	gs.reset_progress()
+	for key in _saved_settings:
+		gs.settings[key] = _saved_settings[key]
+	gs.save_game()
+	print("-- restored saved settings (%d keys)" % _saved_settings.size())

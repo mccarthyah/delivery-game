@@ -1,0 +1,240 @@
+class_name CameraRig
+extends Node3D
+## 2.5D follow camera + the "silhouette behind a building" effect.
+##
+## Buildings between the camera and the player are lifted to a flat ink colour
+## (unshaded, depth-disabled) so you can read your position as a shape behind
+## them. Without player timing, silhouettes flip instantly: `instant_silhouette`
+## is true and `fade_time` is kept at 0.0 so the timed version has an obvious
+## switch to flip later.
+##
+## The player also carries its own ink underlay (`next_pass`), so the character
+## reads as a silhouette behind cover even when a building isn't lifting.
+
+const CAM_OFFSET := Vector3(0.0, 27.0, 19.5)
+const BASE_CAM_SIZE := 43.0
+const INK := Color("24202b")
+const GHOST_ALPHA := 0.88
+const MIN_HORIZONTAL_SPAN := 86.0  # world units across the short side (~4.4 road cells)
+
+@export var follow_lerp: float = 6.0
+## "We will have it timed but not to start." Instant for now.
+@export var instant_silhouette: bool = true
+@export var fade_time: float = 0.0
+
+signal silhouette_state(building_count: int)
+
+var target: Node3D
+var camera: Camera3D
+
+var _base_zoom := 1.0
+var _zoom := 1.0
+var _shake := 0.0
+var _speed_boost := 0.0
+var _update_timer := 0.0
+var _last_count := -1
+var bounds := Rect2()  ## optional XZ clamp for the camera focus
+
+## Building records: mesh, footprint centre + size, and a shared silhouette material.
+var _buildings: Array[Dictionary] = []
+var _lifted := {}
+var _fade: Dictionary = {}   # mesh -> current alpha target progress
+
+
+func _ready() -> void:
+	add_to_group("camera_rig")
+	camera = $Camera3D
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	_base_zoom = float(GameState.settings.get("camera_zoom", 1.0))
+	_zoom = _base_zoom
+	_fit_aspect()
+	_apply_camera(Vector3.ZERO)
+	# React immediately to a rotate/fullscreen instead of waiting for a frame
+	# of _process (a paused game still gets the right framing).
+	get_viewport().size_changed.connect(_fit_aspect)
+
+
+func set_target(t: Node3D) -> void:
+	target = t
+	if t != null:
+		global_position = _desired()
+
+
+## Point the rig at the generated city and build its silhouette records.
+func bind_city(city: City) -> void:
+	bounds = city.bounds()
+	_buildings.clear()
+	_lifted.clear()
+	_fade.clear()
+	if city == null:
+		return
+	for b in city.buildings:
+		var mesh: MeshInstance3D = b["mesh"]
+		if mesh == null or not (mesh.material_override is StandardMaterial3D):
+			continue
+		# Buildings in the courier's way become frosted paper: flat, pale and
+		# slightly translucent, so the ink figure reads on top of them.
+		var wall: Color = (mesh.material_override as StandardMaterial3D).albedo_color
+		var ghost := wall.lerp(UITheme.PAPER, 0.72)
+		var sil := StandardMaterial3D.new()
+		sil.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		sil.disable_receive_shadows = true
+		sil.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		sil.cull_mode = BaseMaterial3D.CULL_DISABLED
+		sil.albedo_color = Color(ghost, 0.88)
+		_buildings.append({
+			"mesh": mesh,
+			"sil": sil,
+			"w": float(b["w"]),
+			"d": float(b["d"]),
+			"x": float(b["x"]),
+			"z": float(b["z"]),
+			"h": float(b["h"]),
+		})
+
+
+func _process(delta: float) -> void:
+	if target != null:
+		var want := _desired()
+		global_position = global_position.lerp(want, clampf(delta * follow_lerp, 0.0, 1.0))
+	_update_timer -= delta
+	if _update_timer <= 0.0:
+		_update_timer = 0.06
+		_refresh_silhouettes()
+	_animate_lifted(delta)
+
+	if _shake > 0.0:
+		_shake = maxf(_shake - delta * 2.2, 0.0)
+		camera.h_offset = sin(Time.get_ticks_msec() * 0.09) * _shake * 0.3
+		camera.v_offset = cos(Time.get_ticks_msec() * 0.13) * _shake * 0.2
+	else:
+		camera.h_offset = 0.0
+		camera.v_offset = 0.0
+
+	var want_zoom := _base_zoom * (1.0 + _speed_boost * 0.05)
+	_zoom = lerpf(_zoom, want_zoom, clampf(delta * 3.0, 0.0, 1.0))
+	_fit_aspect()
+	_apply_camera(global_position)
+
+
+func set_speed_boost(amount: float) -> void:
+	_speed_boost = clampf(amount, 0.0, 1.0)
+
+
+func shake(amount: float) -> void:
+	_shake = maxf(_shake, amount)
+
+
+var zoom: float:
+	get:
+		return _base_zoom
+
+
+func set_zoom(z: float) -> void:
+	_base_zoom = clampf(z, 0.55, 1.8)
+
+
+func add_zoom(delta_z: float) -> void:
+	set_zoom(_base_zoom + delta_z)
+
+
+func _desired() -> Vector3:
+	if target == null:
+		return global_position
+	var p := Vector2(target.global_position.x, target.global_position.z)
+	if bounds.size.x > 1.0:
+		# Keep a screen-height of margin so the city edge stays out of frame.
+		var inset := Vector2(10.0, 10.0)
+		p.x = clampf(p.x, bounds.position.x + inset.x, bounds.end.x - inset.x)
+		p.y = clampf(p.y, bounds.position.y + inset.y, bounds.end.y - inset.y)
+	return Vector3(p.x, 0.0, p.y)
+
+
+func _apply_camera(focus: Vector3) -> void:
+	if camera == null:
+		return
+	camera.position = CAM_OFFSET
+	camera.look_at(focus, Vector3.UP)
+
+
+## Keep the horizontal field of view constant and let tall screens see further
+## north instead. Orthographic size is a *vertical* span by default, so on a
+## phone the level would otherwise squeeze to about two road cells wide.
+func _fit_aspect() -> void:
+	if camera == null:
+		return
+	# Ask the camera's own viewport: `self` may be parented outside it (tests,
+	# or a rig inside a SubViewport), and the framing must follow the camera.
+	var vis := camera.get_viewport().get_visible_rect().size
+	if vis.x <= 0.0:
+		return
+	var want := maxf(BASE_CAM_SIZE, MIN_HORIZONTAL_SPAN * vis.y / vis.x)
+	camera.size = want / maxf(_zoom, 0.2)
+
+
+func lift_count() -> int:
+	return _lifted.size()
+
+
+func _refresh_silhouettes() -> void:
+	if target == null or camera == null:
+		return
+	var p := target.global_position
+	# A building hides the courier when the courier stands inside the
+	# building's *projected* silhouette on the ground plane. With the camera
+	# south and above, that silhouette is the footprint extended northward by
+	# roughly (camera_z / camera_y) * building_height — the classic 2.5D rule.
+	var shift_ratio: float = CAM_OFFSET.z / maxf(CAM_OFFSET.y, 0.001)
+	var active := {}
+	for b in _buildings:
+		var mesh: MeshInstance3D = b["mesh"]
+		if not is_instance_valid(mesh):
+			continue
+		var hw := float(b["w"]) * 0.5 + 0.5
+		var hd := float(b["d"]) * 0.5 + 0.4
+		var proj_north := float(b["h"]) * shift_ratio
+		var x0 := float(b["x"]) - hw
+		var x1 := float(b["x"]) + hw
+		var z0 := float(b["z"]) - hd - proj_north
+		var z1 := float(b["z"]) + hd
+		if p.x >= x0 and p.x <= x1 and p.z >= z0 and p.z <= z1:
+			active[mesh] = b["sil"]
+
+	for b in _buildings:
+		var mesh: MeshInstance3D = b["mesh"]
+		if active.has(mesh):
+			if not _lifted.has(mesh):
+				_lifted[mesh] = 1.0 if instant_silhouette else 0.0
+				var sil: StandardMaterial3D = active[mesh]
+				var ghost: Color = sil.albedo_color
+				sil.albedo_color = Color(ghost, GHOST_ALPHA if instant_silhouette else 0.0)
+				mesh.set_surface_override_material(0, sil)
+				_fade[mesh] = sil.albedo_color.a
+		elif _lifted.has(mesh):
+			if instant_silhouette:
+				mesh.set_surface_override_material(0, null)
+				_lifted.erase(mesh)
+				_fade.erase(mesh)
+			else:
+				_lifted[mesh] = -1.0
+
+	if _lifted.size() != _last_count:
+		_last_count = _lifted.size()
+		silhouette_state.emit(_last_count)
+
+
+func _animate_lifted(delta: float) -> void:
+	if fade_time <= 0.0:
+		return
+	for rec in _fade.keys():
+		var mesh: MeshInstance3D = rec
+		if not is_instance_valid(mesh):
+			_fade.erase(rec)
+			continue
+		var sil: StandardMaterial3D = _fade[rec]
+		var target_alpha := 1.0 if _lifted.has(mesh) else 0.0
+		sil.albedo_color.a = move_toward(sil.albedo_color.a, target_alpha, delta / fade_time)
+		if sil.albedo_color.a <= 0.01:
+			mesh.set_surface_override_material(0, null)
+			_lifted.erase(mesh)
+			_fade.erase(rec)
