@@ -70,6 +70,10 @@ jobs:
             mv "$f" "dist/$name"
           done
           rm -f dist/*.import dist/export_presets.cfg
+          # Freshness marker: lets anyone confirm which commit is live.
+          echo "commit=$GITHUB_SHA" > dist/version.txt
+          echo "built=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> dist/version.txt
+          cat dist/version.txt
           ls -lh dist
 
       - uses: actions/upload-artifact@v4
