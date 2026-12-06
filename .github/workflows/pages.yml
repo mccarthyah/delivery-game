@@ -1,0 +1,100 @@
+name: Web build → GitHub Pages
+
+on:
+  push:
+    branches:
+      - arena/00128c38-delivery-game
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  GODOT_VERSION: 4.7.2
+  GODOT_RELEASE: 4.7.2-stable
+
+jobs:
+  test:
+    name: Headless tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Godot
+        run: |
+          curl -fsSL -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_RELEASE}/Godot_v${GODOT_RELEASE}_linux.x86_64.zip"
+          unzip -q godot.zip
+          mv "Godot_v${GODOT_RELEASE}_linux.x86_64" godot
+          chmod +x godot
+          ./godot --version
+
+      - name: Cache web export template
+        id: template-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/godot/export_templates/${{ env.GODOT_VERSION }}.stable/web_nothreads_release.zip
+          key: godot-template-${{ env.GODOT_RELEASE }}-web-nothreads
+
+      - name: Install web export template
+        if: steps.template-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          curl -fsSL -o templates.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_RELEASE}/Godot_v${GODOT_RELEASE}_export_templates.tpz"
+          unzip -q templates.tpz 'templates/web_nothreads_release.zip'
+          mv templates/web_nothreads_release.zip "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/"
+          rm templates.tpz
+
+      - name: Import project
+        run: ./godot --headless --path . --import || true
+
+      - name: Run headless tests
+        run: ./godot --headless --path . --script res://tests/run_tests.gd
+
+      - name: Export web build
+        run: |
+          mkdir -p dist
+          ./godot --headless --path . --export-release "Web" dist/index.html
+          # 4.7.x names extracted template files index.web.template_release.*;
+          # older exports use index.template_release.*. Normalise both back to
+          # the names the HTML shell references (index.js, index.wasm, ...).
+          for f in dist/index.*template_release*; do
+            [ -e "$f" ] || continue
+            name="$(basename "$f" | sed -E 's/\.(web\.)?template_release//')"
+            mv "$f" "dist/$name"
+          done
+          rm -f dist/*.import dist/export_presets.cfg
+          ls -lh dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-build
+          path: dist/
+
+  deploy:
+    name: Deploy to Pages
+    needs: test
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-build
+          path: dist
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+      - id: deployment
+        uses: actions/deploy-pages@v4

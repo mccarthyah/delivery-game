@@ -1,0 +1,14 @@
+# Godot cache
+.godot/
+
+# Local engine + tooling (the stable Linux build lives in Google Drive)
+tools/godot
+tools/web_base/
+tools/webtpl/
+
+# Exported builds are generated (build/web is served as a live preview)
+build/
+game.zip
+
+# Local scratch builds for the browser (the real one is built in CI)
+dist/
