@@ -4,8 +4,10 @@ A 2.5D delivery game, built in **Godot 4.7.2**. You are a courier in a small
 grid city: pick up parcels, deliver them before the day runs out, and spend the
 takings on your next set of wheels.
 
-> Playable in the browser: run `python3 build/web/serve.py` and open
-> <http://localhost:8080> (or use the live preview).
+> **Play in the browser:** <https://mccarthyah.github.io/delivery-game/>
+>
+> Or run it locally: `tools/build_web.sh && python3 build/web/serve.py`, then
+> open <http://localhost:8080>.
 
 ## What's in this first build
 
@@ -26,6 +28,17 @@ takings on your next set of wheels.
 - **HUD** — cash, delivery count, current ride, optional 11:00–15:00 clock,
   live minimap, objective line and toasts.
 
+## Publishing (GitHub Pages)
+
+`.github/workflows/pages.yml` runs on every push to `main` (and to the Arena
+working branch): it installs Godot 4.7.2, downloads the official web export
+templates, runs the headless tests, exports `Web`, and deploys the result to
+GitHub Pages at <https://mccarthyah.github.io/delivery-game/>.
+
+The page uses the branded shell in `web/index.html` (set as
+`html/custom_html_shell` in `export_presets.cfg`). Threads are off, so no
+COOP/COEP headers are required and any static host will do.
+
 ## Running it
 
 Needs Godot 4.7.2 (a stable Linux build lives in the project's Drive folder;
@@ -41,6 +54,14 @@ delivery, build all five vehicles and exercise the silhouette):
 
 ```bash
 tools/godot --headless --path . --script res://tests/run_tests.gd
+```
+
+The web export runs on the **Compatibility** renderer (WebGL2); the project
+also tests green under it locally:
+
+```bash
+tools/godot --headless --path . --rendering-method gl_compatibility \
+  --script res://tests/run_tests.gd
 ```
 
 ## Project layout
