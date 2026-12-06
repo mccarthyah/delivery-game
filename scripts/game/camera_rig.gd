@@ -15,6 +15,7 @@ const CAM_OFFSET := Vector3(0.0, 27.0, 19.5)
 const BASE_CAM_SIZE := 43.0
 const INK := Color("24202b")
 const GHOST_ALPHA := 0.88
+const MIN_HORIZONTAL_SPAN := 86.0  # world units across the short side (~4.4 road cells)
 
 @export var follow_lerp: float = 6.0
 ## "We will have it timed but not to start." Instant for now.
@@ -46,7 +47,11 @@ func _ready() -> void:
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	_base_zoom = float(GameState.settings.get("camera_zoom", 1.0))
 	_zoom = _base_zoom
+	_fit_aspect()
 	_apply_camera(Vector3.ZERO)
+	# React immediately to a rotate/fullscreen instead of waiting for a frame
+	# of _process (a paused game still gets the right framing).
+	get_viewport().size_changed.connect(_fit_aspect)
 
 
 func set_target(t: Node3D) -> void:
@@ -108,7 +113,7 @@ func _process(delta: float) -> void:
 
 	var want_zoom := _base_zoom * (1.0 + _speed_boost * 0.05)
 	_zoom = lerpf(_zoom, want_zoom, clampf(delta * 3.0, 0.0, 1.0))
-	camera.size = BASE_CAM_SIZE / maxf(_zoom, 0.2)
+	_fit_aspect()
 	_apply_camera(global_position)
 
 
@@ -150,6 +155,21 @@ func _apply_camera(focus: Vector3) -> void:
 		return
 	camera.position = CAM_OFFSET
 	camera.look_at(focus, Vector3.UP)
+
+
+## Keep the horizontal field of view constant and let tall screens see further
+## north instead. Orthographic size is a *vertical* span by default, so on a
+## phone the level would otherwise squeeze to about two road cells wide.
+func _fit_aspect() -> void:
+	if camera == null:
+		return
+	# Ask the camera's own viewport: `self` may be parented outside it (tests,
+	# or a rig inside a SubViewport), and the framing must follow the camera.
+	var vis := camera.get_viewport().get_visible_rect().size
+	if vis.x <= 0.0:
+		return
+	var want := maxf(BASE_CAM_SIZE, MIN_HORIZONTAL_SPAN * vis.y / vis.x)
+	camera.size = want / maxf(_zoom, 0.2)
 
 
 func lift_count() -> int:

@@ -21,6 +21,8 @@ var clock_running := false
 var paused := false
 var _pause_layer: CanvasLayer
 var _last_silhouette := 0
+var _touch: CanvasLayer
+var _zoom_save: Timer
 
 
 func _ready() -> void:
@@ -39,10 +41,47 @@ func _ready() -> void:
 	hud.show_clock(clock_running)
 	_start_job()
 	_refresh_hud()
+	_maybe_add_touch_controls()
 	await get_tree().create_timer(0.6).timeout
 	if not is_inside_tree():
 		return
 	hud.toast("Collect the parcel at the teal ring", UITheme.TEAL)
+
+
+## Touch controls follow the device by default (a tablet or phone gets them, a
+## desktop browser gets the keyboard), and the menu can force them on or off.
+func wants_touch_controls() -> bool:
+	var preference := String(GameState.settings.get("touch_controls", "auto"))
+	if preference == "on":
+		return true
+	if preference == "off":
+		return false
+	return DisplayServer.is_touchscreen_available() or bool(GameState.settings.get("force_touch", false))
+
+
+func _maybe_add_touch_controls() -> void:
+	if not wants_touch_controls():
+		return
+	# Loaded by path rather than a class_name so the script stays out of the
+	# global class cache (see the note in ui_theme.gd about load order).
+	_touch = load("res://scripts/ui/touch_controls.gd").new()
+	_touch.name = "TouchControls"
+	_touch.ride_pressed.connect(_cycle_ride)
+	_touch.pause_pressed.connect(_toggle_pause)
+	_touch.zoom_changed.connect(_zoom_to)
+	# Let the pads read the rig directly, so a pinch never starts from a stale
+	# mirrored value.
+	_touch.live_zoom = func() -> float: return cam_rig.zoom
+	_touch.camera_zoom = cam_rig.zoom
+	add_child(_touch)
+	hud.set_touch_mode(true)
+
+
+## Explicit entry point for the touch layer (tests, and hosts that hand the
+## game input before the canvas has focus). Normal play arrives via `_input`.
+func feed_touch(event: InputEvent) -> void:
+	if _touch != null:
+		_touch.feed(event)
 
 
 func _tune_city() -> void:
@@ -68,6 +107,11 @@ func _start_job() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	# Pause must still listen for pause: otherwise the keyboard (or a touch
+	# button) can open the card and the only way out is to find Resume.
+	if Input.is_action_just_pressed("pause"):
+		_toggle_pause()
+		return
 	if paused:
 		return
 	SFX.update_engine(delta)
@@ -93,8 +137,6 @@ func _physics_process(delta: float) -> void:
 
 	if Input.is_action_just_pressed("cycle_ride"):
 		_cycle_ride()
-	if Input.is_action_just_pressed("pause"):
-		_toggle_pause()
 	if Input.is_action_just_pressed("zoom_in"):
 		_zoom(0.08)
 	if Input.is_action_just_pressed("zoom_out"):
@@ -207,15 +249,42 @@ func _end_day() -> void:
 	get_tree().change_scene_to_file("res://scenes/run_summary.tscn")
 
 
+## Absolute zoom from a pinch: applied every frame while the fingers move, but
+## the settings file is only written once the pinch settles (a save per frame
+## would hitch on a phone).
+func _zoom_to(z: float) -> void:
+	cam_rig.set_zoom(z)
+	if _touch != null:
+		_touch.camera_zoom = cam_rig.zoom
+	if _zoom_save == null:
+		_zoom_save = Timer.new()
+		_zoom_save.one_shot = true
+		_zoom_save.wait_time = 0.35
+		_zoom_save.timeout.connect(_commit_zoom)
+		add_child(_zoom_save)
+	_zoom_save.start()
+
+
+## Write the zoom that the pinch settled on (read live, so a later wheel or
+## pinch in the same window is never clobbered by a stale value).
+func _commit_zoom() -> void:
+	GameState.settings["camera_zoom"] = cam_rig.zoom
+	GameState.save_game()
+
+
 func _zoom(dir: float) -> void:
 	cam_rig.add_zoom(dir)
+	if _touch != null:
+		_touch.camera_zoom = cam_rig.zoom
 	GameState.settings["camera_zoom"] = cam_rig.zoom
 	GameState.save_game()
 
 
 func _toggle_pause() -> void:
 	paused = not paused
+	player.input_enabled = not paused
 	if paused:
+		player.velocity = Vector3.ZERO
 		SFX.set_engine(false, 40.0, -40.0)
 		_open_pause()
 	else:
@@ -246,10 +315,12 @@ func _open_pause() -> void:
 	box.add_child(title)
 	var resume := Button.new()
 	resume.text = "Resume"
+	resume.custom_minimum_size = Vector2(0, 64)
 	resume.pressed.connect(_toggle_pause)
 	box.add_child(resume)
 	var menu := Button.new()
 	menu.text = "Main menu"
+	menu.custom_minimum_size = Vector2(0, 64)
 	menu.pressed.connect(_to_menu)
 	box.add_child(menu)
 	add_child(_pause_layer)

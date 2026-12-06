@@ -89,6 +89,32 @@ docs/preview/      rendered preview images
 | Mouse wheel | zoom |
 | Esc | pause |
 
+### On a phone or tablet
+
+The pads appear on their own on a touchscreen (and can be forced on or off
+under **Settings → Touch controls**), so the game is playable in a mobile
+browser with no keyboard:
+
+| Touch | Action |
+| --- | --- |
+| Left thumb stick | drive |
+| **TURBO** (right, lowest) | hold to boost |
+| Bike button | cycle rides |
+| Pause button | pause / resume |
+| Pinch with two fingers | zoom (fingers on the pads are ignored) |
+
+Look points the pads handle:
+
+- the pads are drawn by the game (`scripts/ui/touch_controls.gd`), not by the
+  web page, so they scale with the canvas and work in any browser;
+- the HUD lifts its bottom line and stacks the minimap above the cluster so
+  nothing sits under a thumb;
+- the camera keeps a minimum *horizontal* view (86 world units, about four
+  road cells), so a portrait phone is not squeezed into a two-cell slot;
+- Godot's `emulate_mouse_from_touch` echo is filtered, so one tap is one tap.
+
+![Touch controls over the city](docs/preview/touch_controls.png)
+
 ## Notes / next steps
 
 - The silhouette effect currently treats *anything in front of the courier* as

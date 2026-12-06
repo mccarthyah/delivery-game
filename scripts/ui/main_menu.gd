@@ -233,7 +233,7 @@ func _build_ui() -> void:
 	_add_menu_button("Settings", _show_settings)
 	_add_menu_button("Quit", func(): get_tree().quit())
 
-	var credit := UIKit.label("prototype build 0.1  ·  mouse or keyboard", 15, UITheme.PAPER)
+	var credit := UIKit.label("prototype build 0.1  ·  keyboard, mouse or touch", 15, UITheme.PAPER)
 	credit.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	credit.position = Vector2(96, -52)
 	root.add_child(credit)
@@ -362,6 +362,7 @@ func _show_help() -> void:
 			["Tab", "cycle your ride"],
 			["Mouse wheel", "zoom"],
 			["Esc", "pause / menu"],
+			["Touch", "left stick drives, TURBO holds a boost"],
 			["", ""],
 			["Teal ring (P)", "pick up a parcel"],
 			["Terracotta ring (D)", "deliver it for cash"],
@@ -418,6 +419,24 @@ func _show_settings() -> void:
 		)
 		zoom_row.add_child(zoom)
 		col.add_child(zoom_row)
+
+		var touch_row := HBoxContainer.new()
+		touch_row.add_child(UIKit.label("Touch controls", 22))
+		var touch := OptionButton.new()
+		for option in [["Auto", "auto"], ["On", "on"], ["Off", "off"]]:
+			touch.add_item(option[0])
+			touch.set_item_metadata(touch.item_count - 1, option[1])
+		var current := String(GameState.settings.get("touch_controls", "auto"))
+		for i in touch.item_count:
+			if String(touch.get_item_metadata(i)) == current:
+				touch.select(i)
+		touch.item_selected.connect(func(idx):
+			GameState.settings["touch_controls"] = String(touch.get_item_metadata(idx))
+			GameState.save_game()
+			SFX.play("click", -6.0)
+		)
+		touch_row.add_child(touch)
+		col.add_child(touch_row)
 
 		var reset := UIKit.button("Reset progress", false)
 		reset.pressed.connect(func():

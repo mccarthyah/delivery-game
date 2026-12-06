@@ -391,6 +391,102 @@ function frame(opts) {
 const outDir = process.argv[2] || path.join(__dirname, '../../docs/preview');
 fs.mkdirSync(outDir, { recursive: true });
 
+
+// --- touch controls overlay -------------------------------------------------
+// A faithful sketch of scripts/ui/touch_controls.gd: same radii, margins and
+// button geometry, scaled to the 1600x900 render.
+function paintTouchControls(ctx, opts = {}) {
+  const ink = INK;
+  const paper = PAPER;
+  const RADIUS = 92;
+  const PAD = RADIUS * 2 + 20;
+  const clampL = 26;
+  const cx = clampL + PAD / 2;
+  const cy = H - 26 - PAD / 2;
+
+  // Stick ring.
+  ctx.fillStyle = css(paper, 0.26);
+  ctx.beginPath(); ctx.arc(cx, cy, RADIUS + 10, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = css([1, 1, 1], 0.20); ctx.lineWidth = 8;
+  ctx.beginPath(); ctx.arc(cx, cy, RADIUS, 0, Math.PI * 2); ctx.stroke();
+  for (let i = 0; i < 4; i++) {
+    const a = (Math.PI * 2 * i) / 4 - Math.PI / 2;
+    const dx = Math.cos(a), dy = Math.sin(a);
+    ctx.strokeStyle = css([1, 1, 1], 0.22); ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(cx + dx * (RADIUS - 22), cy + dy * (RADIUS - 22));
+    ctx.lineTo(cx + dx * (RADIUS - 6), cy + dy * (RADIUS - 6));
+    ctx.stroke();
+  }
+  // Knob, pushed forward a little as if the thumb were holding up.
+  const kx = cx + (opts.knobY || 0) * 0.55;
+  const ky = cy + (opts.knobY || 0);
+  ctx.fillStyle = css(paper, 0.88);
+  ctx.beginPath(); ctx.arc(kx, ky, 33, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = css(ink); ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(kx, ky, 33, 0, Math.PI * 2); ctx.stroke();
+  ctx.fillStyle = css([0.18, 0.16, 0.15], 0.35);
+  ctx.beginPath(); ctx.arc(kx, ky, 33 * 0.32, 0, Math.PI * 2); ctx.fill();
+
+  // Right cluster: ride + pause above a wide turbo.
+  const AB = 78;
+  const TB = 92;
+  const CW = AB * 2 + 20;
+  const CH = TB + AB + 34;
+  const ax = W - 26 - CW;
+  const ay = H - 26 - CH;
+  const circle = (x, y, r, fill) => {
+    ctx.fillStyle = css(paper, fill);
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = css(ink); ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+  };
+
+  // Ride.
+  const rx = ax + AB / 2, ry = ay + AB / 2;
+  circle(rx, ry, AB / 2 - 2, 0.78);
+  {
+    const whe = AB * 0.5 * 0.27;
+    const lw = [rx - whe * 1.5, ry + whe * 0.7];
+    const rw = [rx + whe * 1.5, ry + whe * 0.7];
+    ctx.strokeStyle = css(ink); ctx.lineWidth = 2.4;
+    ctx.beginPath(); ctx.arc(lw[0], lw[1], whe, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(rw[0], rw[1], whe, 0, Math.PI * 2); ctx.stroke();
+    const seat = [rx - whe * 0.5, ry - whe * 1.25];
+    const bars = [rx + whe * 0.85, ry - whe * 1.35];
+    ctx.beginPath();
+    ctx.moveTo(lw[0], lw[1]); ctx.lineTo(seat[0], seat[1]);
+    ctx.lineTo(rw[0], rw[1]); ctx.lineTo(bars[0], bars[1]);
+    ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(bars[0], bars[1]); ctx.lineTo(lw[0], lw[1]); ctx.stroke();
+  }
+
+  // Pause.
+  const px = ax + AB + 20 + AB / 2, py = ay + AB / 2;
+  circle(px, py, AB / 2 - 2, 0.78);
+  {
+    const w = AB * 0.5 * 0.17, h = AB * 0.5 * 0.72;
+    ctx.fillStyle = css(ink);
+    ctx.fillRect(px - w * 3.4, py - h / 2, w, h);
+    ctx.fillRect(px + w * 2.4, py - h / 2, w, h);
+  }
+
+  // Turbo.
+  const tx = ax + CW / 2, ty = ay + AB + 34 + TB / 2;
+  ctx.fillStyle = opts.turbo ? css([0.91, 0.64, 0.24], 0.95) : css(paper, 0.72);
+  ctx.beginPath(); ctx.arc(tx, ty, TB / 2 - 2, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = css(ink); ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(tx, ty, TB / 2 - 2, 0, Math.PI * 2); ctx.stroke();
+  {
+    const pts = [[6, -24], [-12, 3], [1, 3], [-5, 24], [14, -4], [2, -4]]
+      .map(([x, y]) => [tx + x, ty + y]);
+    ctx.fillStyle = css(ink);
+    ctx.beginPath();
+    pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    ctx.closePath(); ctx.fill();
+  }
+}
+
 // 1) City overview from the default game camera, courier mid-street.
 const overview = frame({
   focus: [-9, 0, -10],
@@ -398,6 +494,30 @@ const overview = frame({
   caption: 'Downtown: the generated grid, a courier on a bicycle, the teal pickup ring ahead',
 });
 fs.writeFileSync(path.join(outDir, 'city_overview.png'), overview.toBuffer('image/png'));
+
+// 1b) The same frame as a phone sees it: pads drawn over the city, with the
+// HUD's bottom line and minimap lifted clear of them (as hud.gd now does).
+const phone = createCanvas(W, H);
+const pctx = phone.getContext('2d');
+pctx.drawImage(overview, 0, 0);
+// Minimap first: it sits above the pads, which are drawn over everything.
+const mw = 196, mx = W - 224, my = H - 470;
+pctx.fillStyle = css(PAPER, 1);
+pctx.fillRect(mx, my, mw, mw);
+pctx.strokeStyle = css(INK); pctx.lineWidth = 2;
+pctx.strokeRect(mx, my, mw, mw);
+pctx.fillStyle = css(INK, 0.55);
+pctx.font = '14px Georgia, serif';
+pctx.textAlign = 'center';
+pctx.fillText('minimap', mx + mw / 2, my + mw / 2);
+// Pads on top of the scene.
+paintTouchControls(pctx, { knobY: -38, turbo: false });
+// The lifted bottom line (above the pads, clear of the capture caption).
+pctx.fillStyle = css(INK, 0.85);
+pctx.font = '600 18px Georgia, serif';
+pctx.textAlign = 'center';
+pctx.fillText('Left stick to drive  \u00b7  TURBO holds a boost  \u00b7  Ride switches wheels', W / 2, H - 300);
+fs.writeFileSync(path.join(outDir, 'touch_controls.png'), phone.toBuffer('image/png'));
 
 // 2) Silhouette demo: one block lifts to ink, the courier's outline survives.
 const C = DATA.city.cell;

@@ -3,6 +3,7 @@ extends CanvasLayer
 ## In-run HUD: money, deliveries, ride, clock, minimap, objective and toasts.
 ## Everything is built in code so the look lives next to the theme.
 
+var _touch_mode := false
 var money_label: Label
 var delivery_label: Label
 var tier_label: Label
@@ -11,10 +12,15 @@ var clock_box: VBoxContainer
 var dest_label: Label
 var toasts: VBoxContainer
 var map: Control
+var hints: Label
 var _theme: Theme
 var _fade := 1.0
 
+const HINTS_DESKTOP := "WASD move   ·   Shift turbo   ·   Tab change ride   ·   wheel zoom   ·   Esc pause"
+const HINTS_TOUCH := "Left stick to drive   ·   TURBO holds a boost   ·   Ride switches wheels"
+
 const MAP_SIZE := 196.0
+const PAD_ROW := 204.0  # stick pad diameter, matched by touch_controls.gd
 const MAP_SPAN := 230.0  ## world units the minimap width covers
 
 
@@ -67,31 +73,29 @@ func _ready() -> void:
 	clock_box.add_child(clock_label)
 	clock_box.add_child(_label("until 3 o'clock", 15, UITheme.FADED))
 
-	# Objective, bottom centre.
+	# Objective + hints, bottom centre. Anchored with explicit offsets so the
+	# text stays where it belongs at any aspect ratio (position alone on an
+	# anchored Control resolves to literal coordinates near the top-left).
 	dest_label = _label("", 22, UITheme.INK)
 	dest_label.add_theme_font_override("font", UITheme.BOLD_FONT)
-	dest_label.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	dest_label.position = Vector2(-420, -58)
-	dest_label.custom_minimum_size = Vector2(840, 0)
 	dest_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	dest_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	root.add_child(dest_label)
-	var hints := _label("WASD move   ·   Shift turbo   ·   Tab change ride   ·   wheel zoom   ·   Esc pause",
-		15, UITheme.FADED)
-	hints.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	hints.position = Vector2(-420, -30)
-	hints.custom_minimum_size = Vector2(840, 0)
+	hints = _label(HINTS_DESKTOP, 15, UITheme.FADED)
 	hints.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hints.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	root.add_child(hints)
+	_layout_bottom_text(false)
 
-	# Minimap, bottom right.
+	# Minimap, bottom right (moved to the top right when the touch pads need
+	# the corner).
 	map = Control.new()
-	map.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	map.position = Vector2(-MAP_SIZE - 28, -MAP_SIZE - 28)
+	map.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	map.custom_minimum_size = Vector2(MAP_SIZE, MAP_SIZE)
 	map.size = Vector2(MAP_SIZE, MAP_SIZE)
-	map.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	map.draw.connect(_draw_minimap.bind(map))
 	root.add_child(map)
+	_place_map(false)
 
 	# Toasts.
 	toasts = VBoxContainer.new()
@@ -126,6 +130,59 @@ func set_deliveries(n: int) -> void:
 
 func set_tier(name: String) -> void:
 	tier_label.text = name
+
+
+## Touch devices get no keyboard hint, and the bottom text has to lift clear of
+## the on-screen pads. Everything is anchor/offset driven so this holds at any
+## aspect ratio.
+func set_touch_mode(on: bool) -> void:
+	_touch_mode = on
+	hints.text = HINTS_TOUCH if on else HINTS_DESKTOP
+	_layout_bottom_text(on)
+	_place_map(on)
+
+
+func is_touch_mode() -> bool:
+	return _touch_mode
+
+
+## Bottom text sits above the pads when they are on. The pad footprint is
+## PAD_ROW (204px) + 26px margin, so 250px of clearance covers it.
+func _layout_bottom_text(touch: bool) -> void:
+	var lift := 250.0 if touch else 30.0
+	var width := 680.0 if touch else 840.0
+	# Never let the bottom line span the whole screen on a narrow window.
+	var vis := get_viewport().get_visible_rect().size
+	width = minf(width, maxf(vis.x - 80.0, 320.0))
+	_anchor_bottom_centre(hints, width, lift, 19.0)
+	_anchor_bottom_centre(dest_label, width, lift + 26.0, 28.0)
+
+
+func _anchor_bottom_centre(c: Control, width: float, lift: float, height: float) -> void:
+	c.anchor_left = 0.5
+	c.anchor_right = 0.5
+	c.anchor_top = 1.0
+	c.anchor_bottom = 1.0
+	c.offset_left = -width * 0.5
+	c.offset_right = width * 0.5
+	c.offset_top = -lift - height
+	c.offset_bottom = -lift
+
+
+## The pads own the bottom-right corner; the map moves up out of their way.
+func _place_map(touch: bool) -> void:
+	var margin := 28.0
+	var top := -MAP_SIZE - margin
+	if touch:
+		top = -MAP_SIZE - margin - PAD_ROW - 26.0
+	map.anchor_left = 1.0
+	map.anchor_right = 1.0
+	map.anchor_top = 1.0
+	map.anchor_bottom = 1.0
+	map.offset_left = -MAP_SIZE - margin
+	map.offset_right = -margin
+	map.offset_top = top
+	map.offset_bottom = top + MAP_SIZE
 
 
 func show_clock(on: bool) -> void:

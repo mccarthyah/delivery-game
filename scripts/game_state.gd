@@ -48,6 +48,8 @@ var settings := {
 	"fullscreen": false,
 	"clock_mode": false,   # off by default: "not to start"
 	"city_level": 1,       # 0 = compact, 1 = downtown, 2 = sprawl
+	"touch_controls": "auto",  # "auto" | "on" | "off"
+	"force_touch": false,      # pretend to be a touchscreen (capture + testing)
 }
 
 const SAVE_PATH := "user://sometime_between.save"

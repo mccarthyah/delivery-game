@@ -23,6 +23,12 @@
 			#canvas {
 				display: block;
 				background-color: #f5edda;
+				width: 100vw;
+				height: 100vh;
+				touch-action: none;
+				-webkit-user-select: none;
+				user-select: none;
+				-webkit-tap-highlight-color: transparent;
 			}
 
 			#canvas:focus {
@@ -141,7 +147,7 @@
 			<div id="status-notice"></div>
 		</div>
 
-		<div class="footer">WASD to drive &middot; Shift for turbo &middot; Tab to switch rides &middot; Esc to pause</div>
+		<div class="footer" id="footer">WASD to drive &middot; Shift for turbo &middot; Tab to switch rides &middot; Esc to pause</div>
 
 		<script src="$GODOT_URL"></script>
 		<script>
@@ -217,7 +223,15 @@ const engine = new Engine(GODOT_CONFIG);
 			},
 		}).then(() => {
 			setStatusMode('hidden');
-			document.getElementById('canvas').focus();
+			const canvas = document.getElementById('canvas');
+			canvas.focus();
+			// Touch devices get their controls drawn by the game itself, so the
+			// footer swaps to touch wording and the canvas keeps pointer focus.
+			if ('ontouchstart' in window || navigator.maxTouchPoints > 0) {
+				document.getElementById('footer').textContent =
+					'Left stick drives \u00b7 TURBO holds a boost \u00b7 Ride switches wheels';
+			}
+			window.addEventListener('pointerdown', () => canvas.focus(), { passive: true });
 		}, displayFailureNotice);
 	}
 }());
