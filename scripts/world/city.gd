@@ -56,10 +56,16 @@ func generate(seed_value: int = 11) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
 
+	# Roads end just outside the last cross street, so the grid reads as a
+	# coherent block of city rather than ribbons trailing into empty grass.
+	var span_x := CELL * (north_south_roads - 1) + CELL + STREET
+	var span_z := CELL * (east_west_roads - 1) + CELL + STREET
+	var mid_x := -(CELL * (north_south_roads - 1)) * 0.5
+	var mid_z := -(CELL * (east_west_roads - 1)) * 0.5
 	for x in _streets(north_south_roads):
-		_road(Vector3(x, 0, 0), Vector3(0, 0, 1), road_length * 2.0 + 16.0, STREET)
+		_road(Vector3(x, 0, mid_z), Vector3(0, 0, 1), span_z, STREET)
 	for z in _streets(east_west_roads):
-		_road(Vector3(0, 0, z), Vector3(1, 0, 0), road_length * 2.0 + 16.0, STREET)
+		_road(Vector3(mid_x, 0, z), Vector3(1, 0, 0), span_x, STREET)
 
 	# Keep the delivery loop (south -> west -> east) clear of buildings.
 	var park := Vector2i(4, 4)
@@ -83,6 +89,7 @@ func generate(seed_value: int = 11) -> void:
 
 	_plaza(Vector3(pickup_spot.x, 0, pickup_spot.y))
 	_plaza(Vector3(dropoff_spot.x, 0, dropoff_spot.y))
+	_ground()
 	_boundary(rng)
 	_skyline(rng)
 	_park_colliders()
@@ -311,16 +318,35 @@ func _marker(label: String, world_pos: Vector2, colour: Color) -> void:
 
 ## Playable extent in XZ (world units): from the east/north edge streets to
 ## a half cell past the last south/west street.
+## The playable rectangle: the road grid plus half a cell of kerb, centred on
+## the grid so the camera framing is symmetric.
 func bounds() -> Rect2:
-	var east := CELL * 0.5
-	var north := CELL * 0.5
-	var west := -CELL * (north_south_roads - 0.5)
-	var south := -CELL * (east_west_roads - 0.5)
-	return Rect2(Vector2(west, south), Vector2(east - west, north - south))
+	var half_x := CELL * (north_south_roads - 1) * 0.5 + CELL * 0.5 + STREET * 0.5
+	var half_z := CELL * (east_west_roads - 1) * 0.5 + CELL * 0.5 + STREET * 0.5
+	return Rect2(Vector2(-half_x, -half_z), Vector2(half_x * 2.0, half_z * 2.0))
 
 
 ## A low hedge ring marks the edge of the delivered area, with full-height
 ## invisible colliders so the courier can't slip out of the city.
+## A big slab under everything. Without it the camera sees past the edge of
+## the built cells into the sky, and the city reads as a rectangle floating in
+## space -- most obvious in portrait, where the view is tall and wide.
+##
+## COLOUR is the grass the parks use, so the slab is invisible against them.
+func _ground() -> void:
+	var b := bounds()
+	var span := maxf(b.size.x, b.size.y) * 6.0 + 400.0
+	var mi := MeshInstance3D.new()
+	mi.name = "Ground"
+	var box := BoxMesh.new()
+	box.size = Vector3(span, 0.1, span)
+	mi.mesh = box
+	mi.material_override = Palette.mat(Color("8fae83"), 0.95)
+	mi.position = Vector3(b.position.x + b.size.x * 0.5, -0.05, b.position.y + b.size.y * 0.5)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+
+
 func _boundary(rng: RandomNumberGenerator) -> void:
 	var b := bounds()
 	var hedge := Color("5f7a5a")

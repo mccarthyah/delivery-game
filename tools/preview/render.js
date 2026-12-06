@@ -398,7 +398,7 @@ fs.mkdirSync(outDir, { recursive: true });
 function paintTouchControls(ctx, opts = {}) {
   const ink = INK;
   const paper = PAPER;
-  const RADIUS = 92;
+  const RADIUS = 132;
   const PAD = RADIUS * 2 + 20;
   const clampL = 26;
   const cx = clampL + PAD / 2;
@@ -419,22 +419,23 @@ function paintTouchControls(ctx, opts = {}) {
     ctx.stroke();
   }
   // Knob, pushed forward a little as if the thumb were holding up.
-  const kx = cx + (opts.knobY || 0) * 0.55;
+  const kx = cx + (opts.knobY || 0) * 0.55 * 1.4;
   const ky = cy + (opts.knobY || 0);
   ctx.fillStyle = css(paper, 0.88);
-  ctx.beginPath(); ctx.arc(kx, ky, 33, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(kx, ky, 48, 0, Math.PI * 2); ctx.fill();
   ctx.strokeStyle = css(ink); ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.arc(kx, ky, 33, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(kx, ky, 48, 0, Math.PI * 2); ctx.stroke();
   ctx.fillStyle = css([0.18, 0.16, 0.15], 0.35);
-  ctx.beginPath(); ctx.arc(kx, ky, 33 * 0.32, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(kx, ky, 48 * 0.32, 0, Math.PI * 2); ctx.fill();
 
   // Right cluster: ride + pause above a wide turbo.
-  const AB = 78;
-  const TB = 92;
+  const AB = 88;
+  const TB = 104;
   const CW = AB * 2 + 20;
   const CH = TB + AB + 34;
   const ax = W - 26 - CW;
-  const ay = H - 26 - CH;
+  // Leave room for the 900px frame's caption strip so nothing is clipped.
+  const ay = H - 60 - CH;
   const circle = (x, y, r, fill) => {
     ctx.fillStyle = css(paper, fill);
     ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();

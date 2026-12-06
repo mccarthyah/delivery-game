@@ -16,6 +16,10 @@ const BASE_CAM_SIZE := 43.0
 const INK := Color("24202b")
 const GHOST_ALPHA := 0.88
 const MIN_HORIZONTAL_SPAN := 86.0  # world units across the short side (~4.4 road cells)
+## The courier's body centre, in world units above its feet. Focusing the
+## ground under the player leaves the drawn figure south and right of centre
+## because the camera is pitched; aiming at the body puts it back in the middle.
+const FOCUS_LIFT := 1.4
 
 @export var follow_lerp: float = 6.0
 ## "We will have it timed but not to start." Instant for now.
@@ -141,13 +145,16 @@ func add_zoom(delta_z: float) -> void:
 func _desired() -> Vector3:
 	if target == null:
 		return global_position
-	var p := Vector2(target.global_position.x, target.global_position.z)
+	# Aim a little above the feet so the drawn figure, not the ground it stands
+	# on, ends up in the middle of the screen.
+	var eye := target.global_position + Vector3(0.0, FOCUS_LIFT, 0.0)
+	var p := Vector2(eye.x, eye.z)
 	if bounds.size.x > 1.0:
 		# Keep a screen-height of margin so the city edge stays out of frame.
 		var inset := Vector2(10.0, 10.0)
 		p.x = clampf(p.x, bounds.position.x + inset.x, bounds.end.x - inset.x)
 		p.y = clampf(p.y, bounds.position.y + inset.y, bounds.end.y - inset.y)
-	return Vector3(p.x, 0.0, p.y)
+	return Vector3(p.x, eye.y, p.y)
 
 
 func _apply_camera(focus: Vector3) -> void:

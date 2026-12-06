@@ -107,10 +107,17 @@ Look points the pads handle:
 
 - the pads are drawn by the game (`scripts/ui/touch_controls.gd`), not by the
   web page, so they scale with the canvas and work in any browser;
+- the stick is a 284px pad with a 96px knob. If a release ever gets lost
+  (window blur, app switch, a swallowed `touchcancel`) the stick releases
+  itself rather than pinning the courier in motion;
 - the HUD lifts its bottom line and stacks the minimap above the cluster so
   nothing sits under a thumb;
 - the camera keeps a minimum *horizontal* view (86 world units, about four
   road cells), so a portrait phone is not squeezed into a two-cell slot;
+- the camera centres the courier itself, not the ground at its feet, so the
+  playfield is symmetric at every aspect ratio;
+- a ground plane runs ~10 screens past the city, so the playfield never reads
+  as a rectangle floating in the sky;
 - Godot's `emulate_mouse_from_touch` echo is filtered, so one tap is one tap.
 
 ![Touch controls over the city](docs/preview/touch_controls.png)

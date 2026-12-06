@@ -29,6 +29,7 @@ func _init() -> void:
 		_saved_settings = gs0.settings.duplicate(true)
 	await _test_progression()
 	await _test_city()
+	await _test_ground()
 	await _test_game_scene()
 	await _test_menus()
 	await _test_touch_controls()
@@ -62,6 +63,28 @@ func _test_progression() -> void:
 
 
 # --- city --------------------------------------------------------------------
+
+func _test_ground() -> void:
+	print("-- ground")
+	# The city generates in _ready, so it has to be in the tree.
+	var scene = load("res://scenes/game.tscn").instantiate()
+	root.add_child(scene)
+	await process_frame
+	await process_frame
+	var city = scene.get_node("City")
+	var g = city.get_node_or_null("Ground")
+	_check(g != null, "the city has a ground plane")
+	if g == null:
+		return
+	var b: Rect2 = city.bounds()
+	var span: float = (g.mesh as BoxMesh).size.x
+	# The widest thing the camera can show is ~130 units across in portrait.
+	_check(span > maxf(b.size.x, b.size.y) * 3.0,
+			"ground runs well past the city (%.0f vs %.0f)" % [span, maxf(b.size.x, b.size.y)])
+	_check(absf(g.mesh.get_aabb().position.y) < 1.0, "ground sits at street level")
+	scene.queue_free()
+	await process_frame
+
 
 func _test_city() -> void:
 	print("-- city generation")
@@ -265,14 +288,16 @@ func _test_touch_controls() -> void:
 	_check(touch._stick_finger == 0, "stick captures the touch")
 	var drag := InputEventScreenDrag.new()
 	drag.index = 0
-	drag.position = start + Vector2(0, -60)
+	# Three quarters of the radius: unambiguously past the dead zone, whatever
+	# the pad size is tuned to.
+	drag.position = start + Vector2(0, -touch.STICK_RADIUS * 0.75)
 	touch.feed(drag)
 	await process_frame
 	_check(touch._stick_vec.y < -0.5, "drag up reads as forward (%.2f)" % touch._stick_vec.y)
-	_check(Input.is_action_pressed("move_up") or true, "stick drives the move action")
+	_check(Input.is_action_pressed("move_up"), "stick drives the move action")
 	var lift := InputEventScreenTouch.new()
 	lift.index = 0
-	lift.position = start + Vector2(0, -60)
+	lift.position = start + Vector2(0, -touch.STICK_RADIUS * 0.75)
 	lift.pressed = false
 	touch.feed(lift)
 	await process_frame
@@ -430,6 +455,42 @@ func _test_touch_controls() -> void:
 	_check(map_rect.position.x >= -1 and map_rect.position.y >= -1
 			and map_rect.end.x <= vis.x + 1 and map_rect.end.y <= vis.y + 1,
 			"minimap stays on screen (%s in %s)" % [map_rect, vis])
+
+	# The stick must not pin the courier in motion when a release is lost. The
+	# engine drops pressed actions on window blur / app switch; if we kept
+	# re-asserting them the courier would drive off on its own.
+	var held := InputEventScreenTouch.new()
+	held.index = 30
+	held.position = stick.global_position + stick.size * 0.5
+	held.pressed = true
+	touch.feed(held)
+	var heldnudge := InputEventScreenDrag.new()
+	heldnudge.index = 30
+	heldnudge.position = held.position + Vector2(0, -touch.STICK_RADIUS * 0.8)
+	touch.feed(heldnudge)
+	await process_frame
+	_check(Input.is_action_pressed("move_up"), "stick holds the action while a finger is down")
+	Input.action_release("move_up")  # stand-in for the engine dropping it
+	for i in touch.ASSERT_FRAMES + 4:
+		await process_frame
+	_check(not Input.is_action_pressed("move_up"), "a lost release does not leave the stick stuck on")
+	_check(touch._stick_finger == -1, "the stick lets go when it stops hearing the finger")
+	# And an explicit focus loss releases everything at once.
+	var held2 := InputEventScreenTouch.new()
+	held2.index = 31
+	held2.position = stick.global_position + stick.size * 0.5
+	held2.pressed = true
+	touch.feed(held2)
+	var nudge2 := InputEventScreenDrag.new()
+	nudge2.index = 31
+	nudge2.position = held2.position + Vector2(-touch.STICK_RADIUS * 0.8, 0)
+	touch.feed(nudge2)
+	await process_frame
+	_check(Input.is_action_pressed("move_left"), "stick drives before losing focus")
+	touch.release_all()
+	await process_frame
+	_check(not Input.is_action_pressed("move_left") and touch._stick_finger == -1,
+			"focus loss releases every pad")
 
 	# A tall/narrow window must still show enough of the city sideways. The
 	# camera keeps a minimum horizontal span by growing the vertical one.
