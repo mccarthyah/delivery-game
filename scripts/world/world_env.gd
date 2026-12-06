@@ -29,7 +29,10 @@ func _ready() -> void:
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_exposure = 1.05
 	env.tonemap_white = 6.0
-	env.ssao_enabled = true
+	# SSAO is a Forward+ feature; the Compatibility renderer (used by the web
+	# build) ignores it, so only ask for it when it can be honoured.
+	var has_ssao := RenderingServer.get_current_rendering_method() == "forward_plus"
+	env.ssao_enabled = has_ssao
 	env.ssao_radius = 1.6
 	env.ssao_intensity = 1.4
 	env.fog_enabled = true
