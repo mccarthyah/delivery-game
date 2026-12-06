@@ -19,11 +19,11 @@ signal ride_pressed
 signal pause_pressed
 signal zoom_changed(amount: float)
 
-const DEAD_ZONE := 0.16
-const STICK_RADIUS := 92.0
-const KNOB_SIZE := 66.0
-const ACTION_BUTTON := 78.0
-const TURBO_SIZE := 92.0
+const DEAD_ZONE := 0.12  # of the stick radius; a thumb is not a joystick
+const STICK_RADIUS := 132.0
+const KNOB_SIZE := 96.0
+const ACTION_BUTTON := 88.0
+const TURBO_SIZE := 104.0
 const PINCH_MIN := 0.55
 const PINCH_MAX := 1.8
 
@@ -44,6 +44,14 @@ var _pinch_start_zoom := 1.0
 
 ## Where each live finger is, keyed by touch index.
 var _fingers := {}
+
+## Frames during which we allow the actions to be (re-)pressed after we last
+## saw the finger. If the engine drops pressed actions (window blur, app switch,
+## a swallowed touchcancel) we stop re-asserting them instead of pinning the
+## courier in motion forever.
+var _stick_assert := 0
+var _turbo_assert := 0
+const ASSERT_FRAMES := 12
 
 ## Camera zoom, mirrored from the game so a pinch can scale from it.
 var camera_zoom := 1.0
@@ -137,6 +145,36 @@ func feed(event: InputEvent) -> void:
 	_input(event)
 
 
+## Window blur / app switch: the finger release may never arrive, so let go of
+## every pad now. Without this the stick keeps driving the courier.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		release_all()
+
+
+## Drop every held pad and finger, and release the actions they were driving.
+func release_all() -> void:
+	_stick_finger = -1
+	_turbo_finger = -1
+	_stick_vec = Vector2.ZERO
+	_stick_assert = 0
+	_turbo_assert = 0
+	_fingers.clear()
+	_pinch_a = -1
+	_pinch_b = -1
+	_ride.set_meta("held", false)
+	_ride.queue_redraw()
+	_pause.set_meta("held", false)
+	_pause.queue_redraw()
+	_turbo.set_meta("held", false)
+	_turbo.queue_redraw()
+	if _stick_knob != null:
+		_center_knob()
+	for action in ["move_left", "move_right", "move_up", "move_down", "turbo"]:
+		if Input.is_action_pressed(action):
+			Input.action_release(action)
+
+
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch or event is InputEventScreenDrag:
 		_pointer(event)
@@ -193,6 +231,7 @@ func _pointer(event: InputEvent) -> void:
 	if _stick_finger == index or (_stick_finger < 0 and is_press and _hit_stick(pos)):
 		if pressed:
 			_stick_finger = index
+			_stick_assert = ASSERT_FRAMES
 			_update_stick(pos)
 		else:
 			_release_stick()
@@ -202,6 +241,7 @@ func _pointer(event: InputEvent) -> void:
 	if _turbo_finger == index or (_turbo_finger < 0 and is_press and _hit(_turbo, pos)):
 		if pressed:
 			_turbo_finger = index
+			_turbo_assert = ASSERT_FRAMES
 			_turbo.set_meta("held", true)
 			_turbo.queue_redraw()
 		else:
@@ -335,10 +375,11 @@ func _hit_stick(pos: Vector2) -> bool:
 	if _stick_base == null:
 		return false
 	var centre := _stick_base.global_position + _stick_base.size * 0.5
-	return pos.distance_to(centre) <= STICK_RADIUS + 26.0
+	return pos.distance_to(centre) <= STICK_RADIUS + 34.0
 
 
 func _update_stick(pos: Vector2) -> void:
+	_stick_assert = ASSERT_FRAMES
 	var centre := _stick_base.global_position + _stick_base.size * 0.5
 	var v := pos - centre
 	if v.length() > STICK_RADIUS:
@@ -368,12 +409,24 @@ func _flash(control: Control) -> void:
 func _process(_delta: float) -> void:
 	# The stick talks to the player through the same input actions a keyboard
 	# uses, but only while it is actually held so keys never get overridden.
+	_stick_assert = maxi(_stick_assert - 1, 0)
+	_turbo_assert = maxi(_turbo_assert - 1, 0)
+	if _stick_assert == 0 and _stick_finger >= 0:
+		# The finger is gone as far as we can tell: let go rather than keep
+		# driving with a stick nobody is holding.
+		_release_stick()
+	if _turbo_assert == 0 and _turbo_finger >= 0:
+		_turbo_finger = -1
+		_turbo.set_meta("held", false)
+		_turbo.queue_redraw()
+
+	var stick_live := _stick_assert > 0
 	var want := {
-		"move_left": _stick_vec.x < -DEAD_ZONE,
-		"move_right": _stick_vec.x > DEAD_ZONE,
-		"move_up": _stick_vec.y < -DEAD_ZONE,
-		"move_down": _stick_vec.y > DEAD_ZONE,
-		"turbo": _turbo_finger >= 0,
+		"move_left": stick_live and _stick_vec.x < -DEAD_ZONE,
+		"move_right": stick_live and _stick_vec.x > DEAD_ZONE,
+		"move_up": stick_live and _stick_vec.y < -DEAD_ZONE,
+		"move_down": stick_live and _stick_vec.y > DEAD_ZONE,
+		"turbo": _turbo_finger >= 0 and _turbo_assert > 0,
 	}
 	for action in want:
 		if want[action]:
