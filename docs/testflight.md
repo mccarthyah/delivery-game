@@ -8,10 +8,18 @@ distribution provisioning profile as secrets. The workflow never passes
 `-allowProvisioningUpdates`, so it cannot quietly fall back to Xcode's
 cloud-managed signing.
 
-> **Status:** this workflow has not been run end to end yet. It was written
-> against the Godot 4.7.2 export source and the runner images current in
-> December 2026, but the first real run is the only proof. Expect to iterate once
-> on signing once. See [Troubleshooting](#troubleshooting).
+> **Status:** the dry run passes — a signed `.ipa` is built, inspected and kept
+> as an artifact (run 9, commit `4bd14ad`). The **upload** path (`altool`) has
+> not been exercised yet, because dry runs skip it. Turn `dry_run` off for the
+> first real upload.
+
+Three issues had to be fixed before the build worked, all now guarded:
+
+| Problem | Fix |
+| --- | --- |
+| Bundle ID typo (`11t03` vs `11to3`) | Corrected to match the profile |
+| Template installed to the Linux path | `~/Library/Application Support/Godot/...` |
+| ETC2/ASTC import disabled | `rendering/textures/vram_compression/import_etc2_astc=true` |
 
 ## When it runs
 
@@ -159,6 +167,9 @@ filled in at build time, so no account details live in the repository.
 | Upload fails: duplicate build number | Re-run with a higher `build_number` input. |
 | Upload fails: `ITMS-91061`/encryption question | Already handled — `ITSAppUsesNonExemptEncryption` is `false` in the generated `Info.plist`. |
 | Build rejected for Xcode version | App Store Connect requires Xcode 26+ for iOS. `macos-latest` currently provides Xcode 26.4.1; the workflow warns if the image regresses. |
+| `Cannot export ... due to configuration errors:` with an empty list | `rendering/textures/vram_compression/import_etc2_astc` is not `true`. Godot fails this check without adding a message. The workflow now says so explicitly. |
+| `Godot did not produce an .xcodeproj` | The iOS export template is not where Godot looks. On macOS that is `~/Library/Application Support/Godot/export_templates/4.7.2.stable/ios.zip`, **not** `~/.local/share`. |
+| `The job was not acquired by Runner of type hosted` | GitHub macOS capacity. Not a code problem — re-run it. |
 
 ## Known limitations
 
