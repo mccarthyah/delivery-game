@@ -368,6 +368,15 @@ func _test_touch_controls() -> void:
 	var touch = game.get_node_or_null("TouchControls")
 	_check(touch != null, "touch controls appear when enabled")
 	_check(game.hud.hints.text.contains("D-pad"), "hud switches to touch hints")
+	# A toast must land inside the header. At the old offset the first line fell
+	# just past the header on a phone and floated over the game view, reading as
+	# a duplicate objective.
+	var hb: Control = game.hud.get("_header_bg")
+	var ts: Control = game.hud.get("toasts")
+	if hb != null and ts != null:
+		_check(ts.get_global_rect().end.y <= hb.get_global_rect().end.y + 2.0,
+				"toasts stay inside the header (%.0f vs %.0f)" % [
+					ts.get_global_rect().end.y, hb.get_global_rect().end.y])
 	_check(touch.get_node("Root/Stick") != null, "the left pad is built")
 	_check(touch.get_node("Root/Cluster/Turbo") != null, "turbo button is built")
 	_check(touch.get_node("Root/Cluster/Ride") != null, "ride button is built")

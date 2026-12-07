@@ -351,6 +351,11 @@ func _layout_readable_hud() -> void:
 	var toast_width := minf(600.0, canvas.x / _unit - 40)
 	toasts.custom_minimum_size.x = toast_width
 	toasts.size.x = toast_width
-	toasts.position = Vector2(canvas.x * 0.5 - toast_width * _unit * 0.5, (270 if clock_box.visible else 200) * _unit)
+	# Toasts sit in the header, not below it. At 200 the first line landed 5 CSS
+	# px past the 180-tall header on a phone, so a toast floated over the game
+	# view and read as a second objective line.
+	var header_h := 104.0 if canvas.x >= canvas.y else (250.0 if clock_box.visible else 180.0)
+	var toast_y := (header_h - 44.0) if canvas.x < canvas.y else (header_h - 30.0)
+	toasts.position = Vector2(canvas.x * 0.5 - toast_width * _unit * 0.5, toast_y * _unit)
 	_layout_bottom_text(_touch_mode)
 	_place_map(_touch_mode)
