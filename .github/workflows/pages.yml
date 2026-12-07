@@ -107,5 +107,33 @@ jobs:
         with:
           path: dist
 
+      # deploy-pages reads the artifact through the artifacts API, which is
+      # eventually consistent: this step has failed with "No artifacts named
+      # github-pages were found" on runs where the artifact existed moments
+      # later, and with "Multiple artifacts ... found" when a re-run left two
+      # behind. Wait for exactly one to be visible before deploying.
+      - name: Wait for the pages artifact
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+            for (let attempt = 0; attempt < 30; attempt++) {
+              const arts = await github.paginate(
+                github.rest.actions.listWorkflowRunArtifacts,
+                { ...context.repo, run_id: context.runId, per_page: 100 });
+              const pages = arts.filter((a) => a.name === 'github-pages');
+              if (pages.length === 1) {
+                core.info(`github-pages artifact is visible (${pages[0].size_in_bytes} bytes)`);
+                return;
+              }
+              if (pages.length > 1) {
+                core.setFailed(`Found ${pages.length} github-pages artifacts; deploy-pages needs exactly one. Re-run the workflow rather than retrying it.`);
+                return;
+              }
+              core.info(`Artifact not visible yet (attempt ${attempt + 1}/30), waiting...`);
+              await sleep(2000);
+            }
+            core.setFailed('github-pages artifact never became visible.');
+
       - id: deployment
         uses: actions/deploy-pages@v4
