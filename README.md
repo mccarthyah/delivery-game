@@ -109,13 +109,14 @@ Look points the pads handle:
   web page, so they scale with the canvas and work in any browser;
 - the left pad is a **D-pad**, not a thumb stick: on a phone a definite press
   with no travel is easier to control than an analogue stick you have to find
-  the centre of. It takes diagonals on its seams and retargets when the thumb
-  slides without lifting. Set `touch.input_mode = "stick"` on the layer for the
-  analogue version (it suits a tablet or a mouse);
+  the centre of. Four separated buttons (69 CSS px each on a 390-wide phone,
+  with a 22 px gutter so they do not read as one block), diagonals on the seams,
+  and a slide retargets without lifting. Set `touch.input_mode = "stick"` on the
+  layer for the analogue version (it suits a tablet or a mouse);
 - the pad is sized from the *window*, not the canvas. A 390x844 phone gets a
   1600x3462 stretch canvas, so a size fixed in canvas units drew a quarter-size
-  control; it now measures the real screen (167px pad, 50px buttons on a
-  phone) and the buttons keep a 48px touch target. If a release ever gets lost
+  control; it now measures the real screen (182px pad, 64px buttons on a
+  phone - well clear of the 48px accessibility floor). If a release ever gets lost
   (window blur, app switch, a swallowed `touchcancel`) the pad releases itself
   rather than pinning the courier in motion;
 - the HUD lifts its bottom line and stacks the minimap above the cluster so
@@ -124,9 +125,12 @@ Look points the pads handle:
   road cells), so a portrait phone is not squeezed into a two-cell slot;
 - the camera centres the courier itself, not the ground at its feet, so the
   playfield is symmetric at every aspect ratio;
-- the playfield slab is the city's own rectangle, not a square: a square using
-  the longer side spills grass past the edge of the map, which is what used to
-  look like "the square is in the wrong place";
+- the playfield slab is the city's own rectangle, not a square, **and the city
+  is generated from that same rectangle**. These used to disagree: the street
+  grid counted down from the origin while `bounds()` claimed to be centred on
+  it, so the ground sat 56 units right and 49 units south of the streets it was
+  supposed to underline. Tests now assert buildings, playfield and spawn all lie
+  inside `bounds()`;
 - a ground plane runs ~10 screens past the city, so the world never ends in sky;
 - the camera follows tightly enough that the courier stays put on screen (it
   lags by ~7% of the screen height at full bike speed, not 15%);

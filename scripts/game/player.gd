@@ -30,6 +30,9 @@ const PAY_MULT := [0.75, 1.0, 1.3, 1.6, 2.1]
 
 var tier: int = 1
 var speed := 20.0
+## Held still by the pause menu. Distinct from `input_enabled`, which is about
+## where movement comes from rather than whether the body may move at all.
+var frozen := false
 var collision_radius := 0.6
 var height := 1.7
 var input_enabled := true
@@ -93,6 +96,15 @@ func warp_to(pos: Vector3) -> void:
 
 func _physics_process(delta: float) -> void:
 	var dir := Vector3.ZERO
+	# Frozen means stopped dead. Zeroing velocity once when the menu opens is not
+	# enough: the next physics step coasts to a halt over `accel`, so the courier
+	# visibly drifts while the menu is up. This is separate from `input_enabled`,
+	# which only says whether to read the controls (tests drive the body directly
+	# with input off).
+	if frozen:
+		velocity = Vector3.ZERO
+		move_and_slide()
+		return
 	if input_enabled:
 		dir = Vector3(
 			Input.get_axis("move_left", "move_right"), 0.0,
