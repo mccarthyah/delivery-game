@@ -327,13 +327,25 @@ func _test_touch_controls() -> void:
 		_check(stick_css >= 130.0, "stick is thumb-sized on this screen (%.0f CSS px)" % stick_css)
 		_check(stick_css <= 320.0, "stick is not absurdly large on this screen (%.0f CSS px)" % stick_css)
 		_check(ride_css >= 48.0, "action buttons meet the 48px touch target (%.0f CSS px)" % ride_css)
-		# The D-pad must read as four separate buttons, not one grey block. That
-		# means a real gutter between cells and a glyph that does not fill them.
-		var cell_css := stick.size.x * 0.5 * css_k
-		var gutter := cell_css * (1.0 - float(touch.DPAD_FILL))
-		_check(gutter >= 12.0, "D-pad buttons are separated (%.0f CSS px gutter)" % gutter)
-		_check(cell_css * float(touch.DPAD_FILL) >= 56.0,
-				"each D-pad button is a real target (%.0f CSS px)" % (cell_css * float(touch.DPAD_FILL)))
+		# The D-pad must be four separate buttons. The first version drew four
+		# boxes offset by half a cell each, which overlapped by a quarter of a
+		# cell in the middle: it read as one block with seams through it.
+		var rects: Dictionary = touch.dpad_rects()
+		# Every pair, including the perpendicular ones: the first version only
+		# cleared the same-axis pairs and still overlapped at the corners.
+		var worst := 1e9
+		var keys: Array = rects.keys()
+		for i in keys.size():
+			for j in range(i + 1, keys.size()):
+				var a: Rect2 = rects[keys[i]]
+				var b2: Rect2 = rects[keys[j]]
+				# Clearance along each axis; a pair is separated if either is > 0.
+				var clear_x: float = maxf(a.position.x - b2.end.x, b2.position.x - a.end.x)
+				var clear_y: float = maxf(a.position.y - b2.end.y, b2.position.y - a.end.y)
+				worst = minf(worst, maxf(clear_x, clear_y))
+		_check(worst > 6.0, "D-pad buttons never overlap (%.0f CSS px closest gap)" % worst)
+		var btn_css: float = (rects["move_up"] as Rect2).size.x * css_k
+		_check(btn_css >= 56.0, "each D-pad button is a real target (%.0f CSS px)" % btn_css)
 		_check(ride_css >= 60.0, "action buttons are comfortably tappable (%.0f CSS px)" % ride_css)
 
 	var centre := stick.global_position + stick.size * 0.5
@@ -379,14 +391,16 @@ func _test_touch_controls() -> void:
 		await process_frame
 		_check(not Input.is_action_pressed("move_up") and Input.is_action_pressed("move_right"),
 				"sliding round the D-pad retargets without lifting (%s)" % touch._dpad)
-		# Diagonals come from the seam between two cells.
-		var corner := InputEventScreenDrag.new()
-		corner.index = 0
-		corner.position = pr.get_center() + Vector2(-pr.size.x * 0.22, -pr.size.y * 0.22)
-		touch.feed(corner)
+		# There are no seams to press between separate buttons, so a diagonal is
+		# the nearest button rather than nothing: the thumb still steers when it
+		# lands between two.
+		var between := InputEventScreenDrag.new()
+		between.index = 0
+		between.position = pr.get_center() + Vector2(-pr.size.x * 0.22, -pr.size.y * 0.22)
+		touch.feed(between)
 		await process_frame
-		_check(Input.is_action_pressed("move_up") and Input.is_action_pressed("move_left"),
-				"the D-pad takes diagonals on its seams")
+		_check(touch._dpad.size() == 1,
+				"a thumb between buttons still steers (%s)" % touch._dpad)
 		touch.feed(drag)
 	var lift := InputEventScreenTouch.new()
 	lift.index = 0
@@ -623,6 +637,22 @@ func _test_touch_controls() -> void:
 	# 19.5 units), or you cannot see the next junction coming.
 	var span: float = cam.size * wide_vis.x / wide_vis.y
 	_check(span >= 19.5 * 3.0, "portrait shows at least three road cells across (%.0f units)" % span)
+	# The courier must stay centred even at the map edge. The camera used to
+	# clamp its focus inside bounds, so at the edge it stopped following and the
+	# courier sat off-screen while the view filled with empty grass.
+	var cam2: Camera3D = game.cam_rig.camera
+	var bnds: Rect2 = game.city.bounds()
+	var corner := Vector3(bnds.position.x + 1.5, 0.1, bnds.position.y + 1.5)
+	game.player.warp_to(corner)
+	for i in 30:
+		await process_frame
+	var on_screen: Vector2 = cam2.unproject_position(
+			game.player.global_position + Vector3(0, 0.9, 0))
+	var fx: float = on_screen.x / wide_vis.x
+	var fy: float = on_screen.y / wide_vis.y
+	_check(fx > 0.4 and fx < 0.6 and fy > 0.4 and fy < 0.6,
+			"the courier stays centred at the map edge (%.0f%%, %.0f%%)"
+			% [fx * 100.0, fy * 100.0])
 	root.size = was_size
 	for i in 4:
 		await process_frame

@@ -109,9 +109,10 @@ Look points the pads handle:
   web page, so they scale with the canvas and work in any browser;
 - the left pad is a **D-pad**, not a thumb stick: on a phone a definite press
   with no travel is easier to control than an analogue stick you have to find
-  the centre of. Four separated buttons (69 CSS px each on a 390-wide phone,
-  with a 22 px gutter so they do not read as one block), diagonals on the seams,
-  and a slide retargets without lifting. Set `touch.input_mode = "stick"` on the
+  the centre of. Four separate boxes in a cross (85 CSS px each on a 390-wide
+  phone, with a 14 px gutter so they never read as one block), and sliding the
+  thumb retargets without lifting. A thumb that lands between two buttons takes
+  the nearest, so it never goes dead. Set `touch.input_mode = "stick"` on the
   layer for the analogue version (it suits a tablet or a mouse);
 - the pad is sized from the *window*, not the canvas. A 390x844 phone gets a
   1600x3462 stretch canvas, so a size fixed in canvas units drew a quarter-size
@@ -121,8 +122,11 @@ Look points the pads handle:
   rather than pinning the courier in motion;
 - the HUD lifts its bottom line and stacks the minimap above the cluster so
   nothing sits under a thumb;
-- the camera keeps a minimum *horizontal* view (86 world units, about four
+- the camera keeps a minimum *horizontal* view (62 world units, about three
   road cells), so a portrait phone is not squeezed into a two-cell slot;
+- the camera does **not** clamp its focus inside the map: it keeps the courier
+  centred even at the city edge. Clamping used to park the courier off to one
+  side of a screen full of empty grass;
 - the camera centres the courier itself, not the ground at its feet, so the
   playfield is symmetric at every aspect ratio;
 - the playfield slab is the city's own rectangle, not a square, **and the city

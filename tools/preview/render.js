@@ -398,33 +398,34 @@ fs.mkdirSync(outDir, { recursive: true });
 function paintTouchControls(ctx, opts = {}) {
   const ink = INK;
   const paper = PAPER;
-  const RADIUS = 132;
+  const RADIUS = 158;
   const PAD = RADIUS * 2 + 20;
   const clampL = 26;
   const cx = clampL + PAD / 2;
   const cy = H - 26 - PAD / 2;
 
-  // D-pad: four arrow cells in a ring, up held (matches the in-game default).
+  // D-pad: four separate boxes in a cross, up held (the in-game default).
   const held = opts.held || ['move_up'];
   const cell = PAD / 2;
-  const half = cell * 0.5 * 0.76;
+  const FILL = 0.30, REACH = 0.70;
+  const half = cell * FILL;
   const arrows = [
     ['move_up', 0, -1], ['move_down', 0, 1],
     ['move_left', -1, 0], ['move_right', 1, 0],
   ];
   for (const [name, dx, dy] of arrows) {
     const on = held.includes(name);
-    const ccx = cx + dx * cell * 0.5;
-    const ccy = cy + dy * cell * 0.5;
-    ctx.fillStyle = css(paper, on ? 1.0 : 0.72);
+    const ccx = cx + dx * cell * REACH;
+    const ccy = cy + dy * cell * REACH;
+    ctx.fillStyle = css(paper, on ? 1.0 : 0.78);
     ctx.fillRect(ccx - half, ccy - half, half * 2, half * 2);
     ctx.strokeStyle = css(ink); ctx.lineWidth = 4;
     ctx.strokeRect(ccx - half, ccy - half, half * 2, half * 2);
-    // Arrow, pointing outward.
-    const a = cell * 0.19;
+    // Arrow, pointing away from the middle of the cross.
+    const a = cell * 0.26;
     const tip = [ccx + dx * a, ccy + dy * a];
-    const back = [ccx - dx * a * 0.72, ccy - dy * a * 0.72];
-    const sx = -dy * a * 0.92, sy = dx * a * 0.92;
+    const back = [ccx - dx * a * 0.75, ccy - dy * a * 0.75];
+    const sx = -dy * a * 0.9, sy = dx * a * 0.9;
     ctx.fillStyle = css(ink);
     ctx.beginPath();
     ctx.moveTo(tip[0], tip[1]);
@@ -432,6 +433,7 @@ function paintTouchControls(ctx, opts = {}) {
     ctx.lineTo(back[0] - sx, back[1] - sy);
     ctx.closePath(); ctx.fill();
   }
+
   // Right cluster: ride + pause above a wide turbo.
   const AB = 88;
   const TB = 104;

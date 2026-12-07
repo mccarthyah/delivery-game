@@ -160,11 +160,13 @@ func _desired() -> Vector3:
 		lift = float(target.body_centre_height())
 	var eye := target.global_position + Vector3(0.0, lift, 0.0)
 	var p := Vector2(eye.x, eye.z)
-	if bounds.size.x > 1.0:
-		# Keep a screen-height of margin so the city edge stays out of frame.
-		var inset := Vector2(10.0, 10.0)
-		p.x = clampf(p.x, bounds.position.x + inset.x, bounds.end.x - inset.x)
-		p.y = clampf(p.y, bounds.position.y + inset.y, bounds.end.y - inset.y)
+	# The courier stays centred, including when it is at the city edge.
+	#
+	# This used to clamp the focus inside `bounds`, on the theory that it kept
+	# the empty ground outside the city out of frame. The effect was the
+	# opposite: at the map edge the camera stopped following, so the courier sat
+	# off to one side of a view that was mostly empty grass, and on a phone you
+	# could not see what you were driving into.
 	return Vector3(p.x, eye.y, p.y)
 
 

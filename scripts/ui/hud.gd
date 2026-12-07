@@ -265,12 +265,14 @@ func _draw_minimap(node: Control) -> void:
 	node.draw_rect(Rect2(0, 0, w, h), UITheme.INK, false, 2.0)
 	# Streets.
 	var cell: float = _map_city.CELL
+	# Streets step from the map's west/north edge, the same grid the world uses.
+	var half: Vector2 = _map_city.bounds_half()
 	for i in _map_city.north_south_roads:
-		var x: float = -cell * i
+		var x: float = -half.x + cell * i
 		var px := (x - eye.x) * sc + w * 0.5
 		node.draw_line(Vector2(px, 0), Vector2(px, h), Color("d6c9b4"), 3.0)
 	for i in _map_city.east_west_roads:
-		var z: float = -cell * i
+		var z: float = -half.y + cell * i
 		var py := (z - eye.y) * sc + h * 0.5
 		node.draw_line(Vector2(0, py), Vector2(w, py), Color("d6c9b4"), 3.0)
 	# Job markers (clamped to the edge when off-map).
