@@ -23,6 +23,13 @@ signal footprint_changed(height: float)
 const DEAD_ZONE := 0.12  # of the stick radius; a thumb is not a joystick
 const STICK_RADIUS := 132.0  # at DESIGN size; scales with the screen
 const KNOB_SIZE := 96.0
+## The D-pad is a square of four 44-unit cells drawn inside the same pad box the
+## stick used, so both fit the layout without moving anything else. A cell is
+## the whole hit target - the thumb is never asked to be precise.
+const DPAD_CELLS := 2
+## Which directions the thumb currently holds. A D-pad takes diagonals by
+## sitting on the corner between two cells, which is how every handheld does it.
+var _dpad := {}
 const ACTION_BUTTON := 88.0
 const TURBO_SIZE := 104.0
 const PINCH_MIN := 0.55
@@ -67,6 +74,11 @@ const STUCK_LIMIT_FRAMES := 3600
 ## and do not swamp a tablet.
 const DESIGN := Vector2(1600.0, 900.0)
 var _scale := 1.0
+
+## "dpad" or "stick". The D-pad is the default: a thumb on a phone wants a
+## definite press with no travel, not a small analogue stick it has to find the
+## centre of. The stick is kept because it suits a tablet or a mouse.
+var input_mode := "dpad"
 
 ## Camera zoom, mirrored from the game so a pinch can scale from it.
 var camera_zoom := 1.0
@@ -515,12 +527,56 @@ func _hit(control: Control, pos: Vector2) -> bool:
 
 
 func _hit_stick(pos: Vector2) -> bool:
-	if _stick_base == null:
-		return false
+	# The D-pad takes the whole pad square, including the diagonals between
+	# cells; the stick only takes its ring.
+	var box := pad_rect()
+	if input_mode == "dpad":
+		return box.has_point(pos)
 	return pos.distance_to(stick_centre()) <= stick_radius() + 40.0 * _scale
 
 
+## The pad's square, in canvas space.
+func pad_rect() -> Rect2:
+	if _stick_base == null:
+		return Rect2()
+	return Rect2(stick_centre() - Vector2.ONE * stick_radius(), Vector2.ONE * stick_radius() * 2.0)
+
+
+## Directions held by a thumb at `pos` on the D-pad. Cardinal cells plus the
+## corners between them, so sliding a thumb round the pad steers continuously.
+func dpad_dirs(pos: Vector2) -> Dictionary:
+	var box := pad_rect()
+	if not box.has_point(pos):
+		return {}
+	var half := box.size * 0.5
+	# In cell units from the centre: -1 is left/up, +1 is right/down. A thumb
+	# anywhere in a cell (or on the seam between two) takes that direction.
+	var u := (pos - box.get_center()) / maxf(half.x, 0.001)
+	var out := {}
+	if u.x < -D_PAD_EDGE:
+		out["move_left"] = true
+	elif u.x > D_PAD_EDGE:
+		out["move_right"] = true
+	if u.y < -D_PAD_EDGE:
+		out["move_up"] = true
+	elif u.y > D_PAD_EDGE:
+		out["move_down"] = true
+	# A dead centre press is a real press: keep the last direction rather than
+	# stopping the courier dead in the middle of a drag.
+	if out.is_empty() and not _dpad.is_empty():
+		return _dpad.duplicate()
+	return out
+
+
+## The D-pad needs no dead zone in the analogue sense; this is just the size of
+## the neutral centre so a touch right on the middle does not jitter.
+const D_PAD_EDGE := 0.18
+
+
 func _update_stick(pos: Vector2) -> void:
+	if input_mode == "dpad":
+		_dpad = dpad_dirs(pos)
+		return
 	var r := stick_radius()
 	var v := pos - stick_centre()
 	if v.length() > r:
@@ -548,6 +604,7 @@ func _release_stick() -> void:
 	_stick_finger = -1
 	_stick_live_frames = 0
 	_stick_vec = Vector2.ZERO
+	_dpad.clear()
 	_center_knob()
 
 
@@ -576,12 +633,18 @@ func _process(_delta: float) -> void:
 		_turbo_live_frames += 1
 	var stick_live := _stick_finger >= 0
 	var want := {
-		"move_left": stick_live and _stick_vec.x < -DEAD_ZONE,
-		"move_right": stick_live and _stick_vec.x > DEAD_ZONE,
-		"move_up": stick_live and _stick_vec.y < -DEAD_ZONE,
-		"move_down": stick_live and _stick_vec.y > DEAD_ZONE,
+		"move_left": false, "move_right": false,
+		"move_up": false, "move_down": false,
 		"turbo": _turbo_finger >= 0,
 	}
+	if input_mode == "dpad":
+		for action in _dpad:
+			want[action] = stick_live and _dpad[action]
+	else:
+		want["move_left"] = stick_live and _stick_vec.x < -DEAD_ZONE
+		want["move_right"] = stick_live and _stick_vec.x > DEAD_ZONE
+		want["move_up"] = stick_live and _stick_vec.y < -DEAD_ZONE
+		want["move_down"] = stick_live and _stick_vec.y > DEAD_ZONE
 	for action in want:
 		if want[action]:
 			Input.action_press(action)
@@ -618,6 +681,9 @@ func _action_button(size: float) -> Control:
 # --- drawing ---------------------------------------------------------------
 
 func _draw_stick_base() -> void:
+	if input_mode == "dpad":
+		_draw_dpad(_stick_base)
+		return
 	var c := _stick_base.size * 0.5
 	var r := stick_radius()
 	_stick_base.draw_circle(c, r, Color(0.12, 0.10, 0.16, 0.34))
@@ -628,7 +694,37 @@ func _draw_stick_base() -> void:
 		_stick_base.draw_line(c + dir * (r - 34.0 * _scale), c + dir * (r - 10.0 * _scale), Color(1, 1, 1, 0.55), 6.0 * _scale)
 
 
+## Four arrow cells in a ring, lit while held. Drawn from the same square the
+## hit test uses, so what you see is exactly what you can press - including the
+## corner seams that give diagonals.
+func _draw_dpad(b: Control) -> void:
+	var box := Rect2(Vector2.ZERO, b.size)
+	var c := box.size * 0.5
+	var cell := box.size.x * 0.5
+	var gap := cell * 0.06
+	var lit := Color(0.96, 0.93, 0.85, 0.95)
+	var dim := Color(0.96, 0.93, 0.85, 0.5)
+	for d in [["move_up", Vector2(0, -1)], ["move_down", Vector2(0, 1)],
+			["move_left", Vector2(-1, 0)], ["move_right", Vector2(1, 0)]]:
+		var dir: Vector2 = d[1]
+		var on: bool = _dpad.get(d[0], false)
+		var centre := c + dir * cell * 0.5
+		var r := Rect2(centre - Vector2.ONE * (cell * 0.5 - gap), Vector2.ONE * (cell - gap * 2.0))
+		b.draw_rect(r, lit if on else dim, true)
+		b.draw_rect(r, UITheme.INK, false, 3.0)
+		# Arrow, pointing outward.
+		var a := cell * 0.26
+		var tip := centre + dir * a
+		var back := centre - dir * a * 0.7
+		var side := Vector2(-dir.y, dir.x) * a * 0.85
+		b.draw_colored_polygon(PackedVector2Array([tip, back + side, back - side]),
+				UITheme.INK)
+	b.draw_arc(c, cell * 0.34, 0.0, TAU, 24, Color(1, 1, 1, 0.28), 3.0, true)
+
+
 func _draw_knob() -> void:
+	if input_mode == "dpad":
+		return
 	var c := _stick_knob.size * 0.5
 	var r := _stick_knob.size.x * 0.5
 	_stick_knob.draw_circle(c, r, Color(0.96, 0.93, 0.85, 0.88))

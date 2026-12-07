@@ -97,7 +97,7 @@ browser with no keyboard:
 
 | Touch | Action |
 | --- | --- |
-| Left thumb stick | drive |
+| D-pad (left) | drive; press a cell or slide a thumb across it for diagonals |
 | **TURBO** (right, lowest) | hold to boost |
 | Bike button | cycle rides |
 | Pause button | pause / resume |
@@ -107,17 +107,29 @@ Look points the pads handle:
 
 - the pads are drawn by the game (`scripts/ui/touch_controls.gd`), not by the
   web page, so they scale with the canvas and work in any browser;
-- the stick is a 284px pad with a 96px knob. If a release ever gets lost
-  (window blur, app switch, a swallowed `touchcancel`) the stick releases
-  itself rather than pinning the courier in motion;
+- the left pad is a **D-pad**, not a thumb stick: on a phone a definite press
+  with no travel is easier to control than an analogue stick you have to find
+  the centre of. It takes diagonals on its seams and retargets when the thumb
+  slides without lifting. Set `touch.input_mode = "stick"` on the layer for the
+  analogue version (it suits a tablet or a mouse);
+- the pad is sized from the *window*, not the canvas. A 390x844 phone gets a
+  1600x3462 stretch canvas, so a size fixed in canvas units drew a quarter-size
+  control; it now measures the real screen (167px pad, 50px buttons on a
+  phone) and the buttons keep a 48px touch target. If a release ever gets lost
+  (window blur, app switch, a swallowed `touchcancel`) the pad releases itself
+  rather than pinning the courier in motion;
 - the HUD lifts its bottom line and stacks the minimap above the cluster so
   nothing sits under a thumb;
 - the camera keeps a minimum *horizontal* view (86 world units, about four
   road cells), so a portrait phone is not squeezed into a two-cell slot;
 - the camera centres the courier itself, not the ground at its feet, so the
   playfield is symmetric at every aspect ratio;
-- a ground plane runs ~10 screens past the city, so the playfield never reads
-  as a rectangle floating in the sky;
+- the playfield slab is the city's own rectangle, not a square: a square using
+  the longer side spills grass past the edge of the map, which is what used to
+  look like "the square is in the wrong place";
+- a ground plane runs ~10 screens past the city, so the world never ends in sky;
+- the camera follows tightly enough that the courier stays put on screen (it
+  lags by ~7% of the screen height at full bike speed, not 15%);
 - Godot's `emulate_mouse_from_touch` echo is filtered, so one tap is one tap.
 
 ![Touch controls over the city](docs/preview/touch_controls.png)

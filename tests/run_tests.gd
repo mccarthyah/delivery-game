@@ -82,6 +82,22 @@ func _test_ground() -> void:
 	_check(span > maxf(b.size.x, b.size.y) * 3.0,
 			"ground runs well past the city (%.0f vs %.0f)" % [span, maxf(b.size.x, b.size.y)])
 	_check(absf(g.mesh.get_aabb().position.y) < 1.0, "ground sits at street level")
+	# The playfield must be the city's own rectangle, not a square: a square
+	# using the larger side spills grass past the edge of the map, which reads
+	# as "the square is in the wrong place" on a phone.
+	var pf = city.get_node_or_null("Playfield")
+	_check(pf != null, "the city has a playfield slab")
+	if pf != null:
+		var pf_size: Vector3 = (pf.mesh as BoxMesh).size
+		var ratio: float = pf_size.x / pf_size.z
+		_check(absf(ratio - b.size.x / b.size.y) < 0.05,
+				"playfield matches the city's aspect (%.2f vs %.2f)" % [ratio, b.size.x / b.size.y])
+		_check(absf(pf.position.x - b.get_center().x) < 0.5
+				and absf(pf.position.z - b.get_center().y) < 0.5,
+				"playfield is centred on the city")
+		_check(pf_size.x <= b.size.x + 0.01 and pf_size.z <= b.size.y + 0.01,
+				"playfield does not spill past the map (%.1f x %.1f in %.1f x %.1f)"
+				% [pf_size.x, pf_size.z, b.size.x, b.size.y])
 	scene.queue_free()
 	await process_frame
 
@@ -247,8 +263,8 @@ func _test_touch_controls() -> void:
 	await process_frame
 	var touch = game.get_node_or_null("TouchControls")
 	_check(touch != null, "touch controls appear when enabled")
-	_check(game.hud.hints.text.contains("stick"), "hud switches to touch hints")
-	_check(touch.get_node("Root/Stick") != null, "thumb stick is built")
+	_check(game.hud.hints.text.contains("D-pad"), "hud switches to touch hints")
+	_check(touch.get_node("Root/Stick") != null, "the left pad is built")
 	_check(touch.get_node("Root/Cluster/Turbo") != null, "turbo button is built")
 	_check(touch.get_node("Root/Cluster/Ride") != null, "ride button is built")
 	_check(touch.get_node("Root/Cluster/Pause") != null, "pause button is built")
@@ -300,13 +316,38 @@ func _test_touch_controls() -> void:
 	_check(touch._stick_finger == 0, "stick captures the touch")
 	var drag := InputEventScreenDrag.new()
 	drag.index = 0
-	# Three quarters of the radius: unambiguously past the dead zone, whatever
-	# the pad size is tuned to.
+	# Aim at the middle of the up target, whichever pad is in use: three
+	# quarters of the radius up is the up cell of the D-pad and well past the
+	# stick's dead zone.
 	drag.position = start + Vector2(0, -touch.STICK_RADIUS * 0.75)
 	touch.feed(drag)
 	await process_frame
-	_check(touch._stick_vec.y < -0.5, "drag up reads as forward (%.2f)" % touch._stick_vec.y)
+	if touch.input_mode == "dpad":
+		_check(touch._dpad.get("move_up", false), "the up cell reads as forward")
+	else:
+		_check(touch._stick_vec.y < -0.5, "drag up reads as forward (%.2f)" % touch._stick_vec.y)
 	_check(Input.is_action_pressed("move_up"), "stick drives the move action")
+	if touch.input_mode == "dpad":
+		# A slide without lifting must retarget, not add: this is what makes a
+		# D-pad feel crisp rather than gluey.
+		var slide := InputEventScreenDrag.new()
+		slide.index = 0
+		var pr: Rect2 = touch.pad_rect()
+		# Straight out along one axis, staying inside the right cell.
+		slide.position = pr.get_center() + Vector2(pr.size.x * 0.45, 0)
+		touch.feed(slide)
+		await process_frame
+		_check(not Input.is_action_pressed("move_up") and Input.is_action_pressed("move_right"),
+				"sliding round the D-pad retargets without lifting (%s)" % touch._dpad)
+		# Diagonals come from the seam between two cells.
+		var corner := InputEventScreenDrag.new()
+		corner.index = 0
+		corner.position = pr.get_center() + Vector2(-pr.size.x * 0.22, -pr.size.y * 0.22)
+		touch.feed(corner)
+		await process_frame
+		_check(Input.is_action_pressed("move_up") and Input.is_action_pressed("move_left"),
+				"the D-pad takes diagonals on its seams")
+		touch.feed(drag)
 	var lift := InputEventScreenTouch.new()
 	lift.index = 0
 	lift.position = start + Vector2(0, -touch.STICK_RADIUS * 0.75)
