@@ -12,13 +12,16 @@ extends Node3D
 ## reads as a silhouette behind cover even when a building isn't lifting.
 
 const CAM_OFFSET := Vector3(0.0, 27.0, 19.5)
-const BASE_CAM_SIZE := 43.0
+## Vertical world units the camera shows. Smaller = closer = a bigger courier:
+## at 43 the courier was 24px tall on a 900px screen, which was unreadable on a
+## phone. 33 makes it ~33px, and a full car ~40px.
+const BASE_CAM_SIZE := 33.0
 const INK := Color("24202b")
 const GHOST_ALPHA := 0.88
-const MIN_HORIZONTAL_SPAN := 86.0  # world units across the short side (~4.4 road cells)
-## The courier's body centre, in world units above its feet. Focusing the
-## ground under the player leaves the drawn figure south and right of centre
-## because the camera is pitched; aiming at the body puts it back in the middle.
+const MIN_HORIZONTAL_SPAN := 62.0  # world units across the short side (~4.4 road cells)
+## Fallback body centre, in world units above the feet, used only when the
+## target cannot report its own (the courier's height differs per ride, and the
+## silhouette test uses this to decide where the figure actually is).
 const FOCUS_LIFT := 1.4
 
 @export var follow_lerp: float = 6.0
@@ -145,9 +148,13 @@ func add_zoom(delta_z: float) -> void:
 func _desired() -> Vector3:
 	if target == null:
 		return global_position
-	# Aim a little above the feet so the drawn figure, not the ground it stands
-	# on, ends up in the middle of the screen.
-	var eye := target.global_position + Vector3(0.0, FOCUS_LIFT, 0.0)
+	# Aim at the drawn figure's centre, not the ground at its feet: the camera is
+	# pitched, so aiming at the feet leaves the courier low and to one side. The
+	# height comes from the ride (a semi is much taller than a courier).
+	var lift := FOCUS_LIFT
+	if target.has_method("body_centre_height"):
+		lift = float(target.body_centre_height())
+	var eye := target.global_position + Vector3(0.0, lift, 0.0)
 	var p := Vector2(eye.x, eye.z)
 	if bounds.size.x > 1.0:
 		# Keep a screen-height of margin so the city edge stays out of frame.

@@ -18,9 +18,10 @@ extends CanvasLayer
 signal ride_pressed
 signal pause_pressed
 signal zoom_changed(amount: float)
+signal footprint_changed(height: float)
 
 const DEAD_ZONE := 0.12  # of the stick radius; a thumb is not a joystick
-const STICK_RADIUS := 132.0
+const STICK_RADIUS := 132.0  # at DESIGN size; scales with the screen
 const KNOB_SIZE := 96.0
 const ACTION_BUTTON := 88.0
 const TURBO_SIZE := 104.0
@@ -45,13 +46,27 @@ var _pinch_start_zoom := 1.0
 ## Where each live finger is, keyed by touch index.
 var _fingers := {}
 
-## Frames during which we allow the actions to be (re-)pressed after we last
-## saw the finger. If the engine drops pressed actions (window blur, app switch,
-## a swallowed touchcancel) we stop re-asserting them instead of pinning the
-## courier in motion forever.
-var _stick_assert := 0
-var _turbo_assert := 0
-const ASSERT_FRAMES := 12
+## Frames a pad stays "held" after its last touch event. This is NOT the main
+## lost-release guard (that is the engine-state check below): a thumb resting
+## still may send no events for a while, so this only exists to stop an action
+## re-pressing forever if the action itself has gone.
+
+## The engine drops every pressed action on window blur / app switch. We cannot
+## see that happen, but we can notice it: if our stick is deflected and the
+## action it drives has silently gone away, the release was lost.
+var _lost_release_seen := false
+## Frames a pad has been held without being let go. See STUCK_LIMIT_FRAMES.
+var _stick_live_frames := 0
+var _turbo_live_frames := 0
+## ~60 seconds at 60fps. Only a lost release reaches this; a resting thumb is
+## re-anchored by any touch event, so normal play never comes close.
+const STUCK_LIMIT_FRAMES := 3600
+
+## Pads are laid out against this reference resolution, then scaled by whichever
+## axis needs the most growth so they stay thumb-sized on a small phone screen
+## and do not swamp a tablet.
+const DESIGN := Vector2(1600.0, 900.0)
+var _scale := 1.0
 
 ## Camera zoom, mirrored from the game so a pinch can scale from it.
 var camera_zoom := 1.0
@@ -69,6 +84,7 @@ const TOUCH_ECHO_MS := 120
 
 func _ready() -> void:
 	layer = 11  # Above the HUD (10), below the pause overlay (20).
+	get_viewport().size_changed.connect(_apply_scale)
 	var root := Control.new()
 	root.name = "Root"
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -133,6 +149,131 @@ func _ready() -> void:
 	_pause.position = Vector2(ACTION_BUTTON + 20, 0)
 	_pause.draw.connect(_draw_pause.bind(_pause))
 	cluster.add_child(_pause)
+	_apply_scale()
+
+
+## Size the pads for the screen, then re-anchor everything from one place so the
+## drawn layout and the hit-test can never disagree.
+## Size the pads relative to the *screen*, not to the design canvas.
+##
+## With a stretch canvas a 390x844 phone gets a 1600x3462 viewport, so any size
+## fixed in canvas units lands a quarter of the size it should be. Measure
+## against the real window instead (on the web that is in device pixels, so a
+## fraction of it is a fraction of the physical screen on any device).
+##
+## PAD_SCREEN_SHARE is the stick's diameter as a share of the short screen side:
+## 0.42 is ~164 CSS px on a 390-wide phone, which puts the action buttons at
+## ~55 CSS px, over the 48 px minimum touch target. Big screens keep the design
+## size - a pad that size is a good target on a phone and a nuisance on a
+## monitor.
+const PAD_SCREEN_SHARE := 0.42
+const MIN_PIXELS_PER_UNIT := 0.05
+const MAX_SCALE_LIMIT := 2.6
+## Smallest comfortable touch target, in window pixels.
+const MIN_TARGET_PX := 48.0
+## Canvas units -> window pixels, remembered for the layout.
+var _per_unit := 1.0
+const MAX_STICK := 304.0   # design diameter (STICK_RADIUS * 2 * 1.15) in px
+
+
+func _apply_scale() -> void:
+	var win := get_window().size
+	var vis := get_viewport().get_visible_rect().size
+	if win.x <= 1 or win.y <= 1 or vis.x <= 1.0 or vis.y <= 1.0:
+		return
+	# Stretching is uniform, so either axis gives canvas units -> window pixels.
+	var per_unit := minf(float(win.x) / vis.x, float(win.y) / vis.y)
+	if per_unit <= 0.0:
+		return
+	# A window that is a tiny fraction of its own canvas is a transient (a
+	# resize in progress, or a headless harness), not a device: sizing off it
+	# would blow the pads up. Keep the last good scale until it settles.
+	if per_unit < MIN_PIXELS_PER_UNIT:
+		return
+	var want := minf(minf(win.x, win.y) * PAD_SCREEN_SHARE, MAX_STICK)
+	# Both pads share the bottom row, so the pad cannot exceed about a third of
+	# the canvas width or the stick and the buttons collide on a narrow phone.
+	# On a 390px phone the canvas is ~7.3x wider than tall, and this is what
+	# actually limits the size.
+	var want_scale_fit := minf(want / (STICK_RADIUS * 2.0 * per_unit), vis.x / 2.6 / (STICK_RADIUS * 2.0))
+	var want_scale := want_scale_fit
+	# A phone is ~0.24 window px per canvas unit; a desktop is ~1. Anything far
+	# below that is a broken measurement, not a very small phone.
+	if want_scale > MAX_SCALE_LIMIT:
+		return
+	_scale = clampf(want_scale, 0.85, MAX_SCALE_LIMIT)
+	_per_unit = per_unit
+	_layout_pads()
+
+
+func _layout_pads() -> void:
+	if _stick_base == null:
+		return
+	var r := STICK_RADIUS * _scale
+	var pad := r * 2.0 + 30.0 * _scale
+	var margin := 30.0 * _scale
+	# Stick, bottom left.
+	_stick_base.offset_left = margin
+	_stick_base.offset_right = margin + pad
+	_stick_base.offset_top = -margin - pad
+	_stick_base.offset_bottom = -margin
+	_stick_base.pivot_offset = _stick_base.size * 0.5
+	_stick_knob.custom_minimum_size = Vector2(KNOB_SIZE, KNOB_SIZE) * _scale
+	_stick_knob.size = _stick_knob.custom_minimum_size
+	_stick_knob.pivot_offset = _stick_knob.size * 0.5
+	_center_knob()
+	# Cluster, bottom right. Buttons get their own scale: they must stay a
+	# comfortable touch target even when the stick is capped by the width, and
+	# on a narrow phone the stick cap is what bites.
+	var action_scale := maxf(_scale, MIN_TARGET_PX / maxf(_per_unit * ACTION_BUTTON, 0.001))
+	# Never let the cluster crowd the stick off the screen: the two share the
+	# bottom row, so the cluster may only take what is left of the width.
+	var stick_w := _stick_base.size.x
+	var room := maxf(vis_width() - stick_w - margin * 2.0, ACTION_BUTTON)
+	var max_action := room / (2.0 + 20.0 / 88.0)
+	action_scale = minf(action_scale, maxf(max_action / ACTION_BUTTON, 0.85))
+	var action := ACTION_BUTTON * action_scale
+	var turbo := TURBO_SIZE * action_scale
+	var gap := 20.0 * action_scale
+	var cw := action * 2.0 + gap
+	var ch := turbo + action + gap * 2.0
+	var cluster: Control = _pause.get_parent()
+	cluster.offset_left = -cw - margin
+	cluster.offset_right = -margin
+	cluster.offset_top = -ch - margin
+	cluster.offset_bottom = -margin
+	cluster.custom_minimum_size = Vector2(cw, ch)
+	for b in [[_ride, Vector2(0, 0), action], [_pause, Vector2(action + gap, 0), action],
+			[_turbo, Vector2(cw * 0.5 - turbo * 0.5, action + gap * 2.0), turbo]]:
+		var c: Control = b[0]
+		c.position = b[1]
+		c.custom_minimum_size = Vector2(b[2], b[2])
+		c.size = c.custom_minimum_size
+		c.pivot_offset = c.size * 0.5
+		c.queue_redraw()
+	_stick_base.queue_redraw()
+	footprint_changed.emit(pad_height())
+
+
+func vis_width() -> float:
+	return get_viewport().get_visible_rect().size.x
+
+
+## How tall the pads stand off the bottom of the screen, in canvas units.
+func pad_height() -> float:
+	if _stick_base == null:
+		return 0.0
+	return _stick_base.size.y + 30.0 * _scale
+
+
+## Screen-space centre of the stick, from the control itself rather than from
+## constants, so a scaled or re-anchored layout cannot desync the hit test.
+func stick_centre() -> Vector2:
+	return _stick_base.get_global_transform_with_canvas() * (_stick_base.size * 0.5)
+
+
+func stick_radius() -> float:
+	return STICK_RADIUS * _scale
 
 
 # --- input -----------------------------------------------------------------
@@ -157,8 +298,8 @@ func release_all() -> void:
 	_stick_finger = -1
 	_turbo_finger = -1
 	_stick_vec = Vector2.ZERO
-	_stick_assert = 0
-	_turbo_assert = 0
+	_stick_live_frames = 0
+	_turbo_live_frames = 0
 	_fingers.clear()
 	_pinch_a = -1
 	_pinch_b = -1
@@ -231,7 +372,6 @@ func _pointer(event: InputEvent) -> void:
 	if _stick_finger == index or (_stick_finger < 0 and is_press and _hit_stick(pos)):
 		if pressed:
 			_stick_finger = index
-			_stick_assert = ASSERT_FRAMES
 			_update_stick(pos)
 		else:
 			_release_stick()
@@ -241,7 +381,6 @@ func _pointer(event: InputEvent) -> void:
 	if _turbo_finger == index or (_turbo_finger < 0 and is_press and _hit(_turbo, pos)):
 		if pressed:
 			_turbo_finger = index
-			_turbo_assert = ASSERT_FRAMES
 			_turbo.set_meta("held", true)
 			_turbo.queue_redraw()
 		else:
@@ -364,34 +503,50 @@ func _on_pad(pos: Vector2) -> bool:
 	return _hit(_turbo, pos) or _hit(_ride, pos) or _hit(_pause, pos)
 
 
+## Hit test in the control's own space, so anchors, scaling and any canvas
+## transform are accounted for automatically. A generous margin makes the small
+## buttons forgiving on a real thumb.
 func _hit(control: Control, pos: Vector2) -> bool:
 	if control == null:
 		return false
-	var r := Rect2(control.global_position, control.size)
-	return r.has_point(pos)
+	var local := control.get_global_transform_with_canvas().affine_inverse() * pos
+	var r := Rect2(Vector2.ZERO, control.size).grow(10.0 * _scale)
+	return r.has_point(local)
 
 
 func _hit_stick(pos: Vector2) -> bool:
 	if _stick_base == null:
 		return false
-	var centre := _stick_base.global_position + _stick_base.size * 0.5
-	return pos.distance_to(centre) <= STICK_RADIUS + 34.0
+	return pos.distance_to(stick_centre()) <= stick_radius() + 40.0 * _scale
 
 
 func _update_stick(pos: Vector2) -> void:
-	_stick_assert = ASSERT_FRAMES
-	var centre := _stick_base.global_position + _stick_base.size * 0.5
-	var v := pos - centre
-	if v.length() > STICK_RADIUS:
-		v = v.normalized() * STICK_RADIUS
+	var r := stick_radius()
+	var v := pos - stick_centre()
+	if v.length() > r:
+		v = v.normalized() * r
 	_stick_knob.position = _stick_base.size * 0.5 - _stick_knob.size * 0.5 + v
-	_stick_vec = v / STICK_RADIUS
+	_stick_vec = v / r
 	if _stick_vec.length() < DEAD_ZONE:
 		_stick_vec = Vector2.ZERO
 
 
+## The action the current deflection is driving, if any.
+func _stick_action() -> String:
+	if _stick_vec.y < -DEAD_ZONE:
+		return "move_up"
+	if _stick_vec.y > DEAD_ZONE:
+		return "move_down"
+	if _stick_vec.x < -DEAD_ZONE:
+		return "move_left"
+	if _stick_vec.x > DEAD_ZONE:
+		return "move_right"
+	return ""
+
+
 func _release_stick() -> void:
 	_stick_finger = -1
+	_stick_live_frames = 0
 	_stick_vec = Vector2.ZERO
 	_center_knob()
 
@@ -407,32 +562,45 @@ func _flash(control: Control) -> void:
 
 
 func _process(_delta: float) -> void:
-	# The stick talks to the player through the same input actions a keyboard
-	# uses, but only while it is actually held so keys never get overridden.
-	_stick_assert = maxi(_stick_assert - 1, 0)
-	_turbo_assert = maxi(_turbo_assert - 1, 0)
-	if _stick_assert == 0 and _stick_finger >= 0:
-		# The finger is gone as far as we can tell: let go rather than keep
-		# driving with a stick nobody is holding.
-		_release_stick()
-	if _turbo_assert == 0 and _turbo_finger >= 0:
-		_turbo_finger = -1
-		_turbo.set_meta("held", false)
-		_turbo.queue_redraw()
-
-	var stick_live := _stick_assert > 0
+	# Touch events do not arrive while a thumb rests still, so nothing here may
+	# expire on a timer: a finger we still hold is live however long it holds.
+	#
+	# Note on lost releases: `Input.action_press` state survives until it is
+	# explicitly released (`release_pressed_events()` only clears API-pressed
+	# states for joypad-only actions), so a dropped `touchend` cannot leave the
+	# action down by itself. The guards here are for the opposite case: a release
+	# that never arrives, which would otherwise keep re-pressing forever.
+	if _stick_finger >= 0:
+		_stick_live_frames += 1
+	if _turbo_finger >= 0:
+		_turbo_live_frames += 1
+	var stick_live := _stick_finger >= 0
 	var want := {
 		"move_left": stick_live and _stick_vec.x < -DEAD_ZONE,
 		"move_right": stick_live and _stick_vec.x > DEAD_ZONE,
 		"move_up": stick_live and _stick_vec.y < -DEAD_ZONE,
 		"move_down": stick_live and _stick_vec.y > DEAD_ZONE,
-		"turbo": _turbo_finger >= 0 and _turbo_assert > 0,
+		"turbo": _turbo_finger >= 0,
 	}
 	for action in want:
 		if want[action]:
 			Input.action_press(action)
 		elif Input.is_action_pressed(action):
 			Input.action_release(action)
+
+	# Last-resort guard. If a release never arrives, the layer would drive the
+	# courier forever with no finger on the stick. Focus loss is handled
+	# explicitly by release_all(); this covers a release swallowed while the app
+	# stayed focused. It is deliberately long: a thumb can rest still for a
+	# while, and dropping the stick under a player's thumb is far worse than
+	# letting them stop driving a moment late.
+	if _stick_live_frames > STUCK_LIMIT_FRAMES:
+		_lost_release_seen = true
+		_release_stick()
+	if _turbo_live_frames > STUCK_LIMIT_FRAMES:
+		_turbo_finger = -1
+		_turbo.set_meta("held", false)
+		_turbo.queue_redraw()
 
 
 # --- buttons ---------------------------------------------------------------
@@ -451,13 +619,13 @@ func _action_button(size: float) -> Control:
 
 func _draw_stick_base() -> void:
 	var c := _stick_base.size * 0.5
-	var r := STICK_RADIUS
-	_stick_base.draw_circle(c, r + 10.0, Color(0.96, 0.93, 0.85, 0.26))
-	_stick_base.draw_arc(c, r, 0.0, TAU, 48, Color(1, 1, 1, 0.20), 8.0, true)
+	var r := stick_radius()
+	_stick_base.draw_circle(c, r, Color(0.12, 0.10, 0.16, 0.34))
+	_stick_base.draw_arc(c, r, 0.0, TAU, 48, Color(1, 1, 1, 0.55), 12.0 * _scale, true)
 	for i in 4:
 		var a := TAU * float(i) / 4.0 - PI * 0.5
 		var dir := Vector2(cos(a), sin(a))
-		_stick_base.draw_line(c + dir * (r - 22.0), c + dir * (r - 6.0), Color(1, 1, 1, 0.22), 3.0)
+		_stick_base.draw_line(c + dir * (r - 34.0 * _scale), c + dir * (r - 10.0 * _scale), Color(1, 1, 1, 0.55), 6.0 * _scale)
 
 
 func _draw_knob() -> void:

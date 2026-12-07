@@ -15,9 +15,9 @@ extends Node3D
 const CELL := 14.0
 const STREET := 5.5
 const CURB := 0.25
-const ROAD_COLOUR := Color("71707a")
+const ROAD_COLOUR := Color("565762")
 const DASH_COLOUR := Color("f2e6bd")
-const SIDEWALK_COLOUR := Color("d8d2c2")
+const SIDEWALK_COLOUR := Color("e6e0d0")
 
 const PALETTE_WALLS := [
 	Color("b8724f"), Color("c9a469"), Color("8a93a8"), Color("9fb7a8"),
@@ -328,21 +328,32 @@ func bounds() -> Rect2:
 
 ## A low hedge ring marks the edge of the delivered area, with full-height
 ## invisible colliders so the courier can't slip out of the city.
-## A big slab under everything. Without it the camera sees past the edge of
-## the built cells into the sky, and the city reads as a rectangle floating in
-## space -- most obvious in portrait, where the view is tall and wide.
-##
-## COLOUR is the grass the parks use, so the slab is invisible against them.
+## Two slabs under everything. The big one stops the camera ever seeing past
+## the horizon into the sky (which made the city read as a rectangle floating in
+## space); the smaller, slightly raised one is the visible playfield, so what you
+## see *is* the area you can drive in.
 func _ground() -> void:
 	var b := bounds()
-	var span := maxf(b.size.x, b.size.y) * 6.0 + 400.0
+	var outer := maxf(b.size.x, b.size.y) * 8.0 + 600.0
+	_slab("Ground", outer, -0.07, Color("7f9c74"))
+	# The playfield, inset so the hedge ring reads as its edge.
+	var inner := b.grow(-1.5)
+	_slab("Playfield", maxf(inner.size.x, inner.size.y), 0.0,
+			Color("8fae83"), Vector3(inner.get_center().x, 0, inner.get_center().y))
+
+
+func _slab(slab_name: String, span: float, y: float, colour: Color, at := Vector3.ZERO) -> void:
+	var b := bounds()
 	var mi := MeshInstance3D.new()
-	mi.name = "Ground"
+	mi.name = slab_name
 	var box := BoxMesh.new()
 	box.size = Vector3(span, 0.1, span)
 	mi.mesh = box
-	mi.material_override = Palette.mat(Color("8fae83"), 0.95)
-	mi.position = Vector3(b.position.x + b.size.x * 0.5, -0.05, b.position.y + b.size.y * 0.5)
+	mi.material_override = Palette.mat(colour, 0.95)
+	if at == Vector3.ZERO:
+		mi.position = Vector3(b.position.x + b.size.x * 0.5, y, b.position.y + b.size.y * 0.5)
+	else:
+		mi.position = Vector3(at.x, y, at.z)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
 
