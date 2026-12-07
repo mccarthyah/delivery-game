@@ -252,6 +252,7 @@ func _end_day() -> void:
 	clock_running = false
 	paused = true
 	player.input_enabled = false
+	player.frozen = true
 	SFX.set_engine(false, 40.0, -40.0)
 	hud.toast("Three o'clock. Day over.", UITheme.TERRACOTTA)
 	await get_tree().create_timer(1.4).timeout
@@ -292,6 +293,7 @@ func _zoom(dir: float) -> void:
 func _toggle_pause() -> void:
 	paused = not paused
 	player.input_enabled = not paused
+	player.frozen = paused
 	if paused:
 		player.velocity = Vector3.ZERO
 		SFX.set_engine(false, 40.0, -40.0)

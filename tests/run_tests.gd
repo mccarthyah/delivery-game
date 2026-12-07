@@ -120,6 +120,10 @@ func _test_ground() -> void:
 			if absf(spawn.x - float(d["x"])) < 4.0 and absf(spawn.z - float(d["z"])) < 4.0:
 				blocked = true
 		_check(not blocked, "the courier spawns clear of buildings")
+		# Both plazas must be reachable: on the north edge they sat against the
+		# boundary hedge instead of inside the street grid.
+		_check(b.has_point(city.pickup_spot), "the pickup is inside the map")
+		_check(b.has_point(city.dropoff_spot), "the dropoff is inside the map")
 	scene.queue_free()
 	await process_frame
 
@@ -426,6 +430,22 @@ func _test_touch_controls() -> void:
 	game._toggle_pause()
 	await process_frame
 	_check(game.paused and not game.player.input_enabled, "pausing stops the courier taking input")
+	# Unpaused, the courier must actually drive. Nothing else asserted this, so a
+	# courier stuck against geometry could pass the whole suite.
+	game._toggle_pause()
+	await process_frame
+	var run_from: Vector3 = game.player.global_position
+	Input.action_press("move_right")
+	for i in 30:
+		await physics_frame
+	Input.action_release("move_right")
+	var drove: float = game.player.global_position.distance_to(run_from)
+	_check(drove > 1.0, "the courier drives when it is not paused (%.2f u)" % drove)
+	# Back to paused for the "holds still" check below, and take the reference
+	# position after the pause has actually taken effect.
+	game._toggle_pause()
+	await physics_frame
+	before_move = game.player.global_position
 	Input.action_press("move_up")
 	for i in 20:
 		await physics_frame

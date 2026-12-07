@@ -96,12 +96,13 @@ func generate(seed_value: int = 11) -> void:
 			build_block(_cell_centre(c, r), rng)
 			built += 1
 
-	# Show it: the pickup is on the north street beside cell (0,0), the dropoff
-	# on the north street beside cell (2,0)-ish, keeping the old feel of "just
-	# ahead of you" without depending on a coordinate system that has moved.
+	# Both plazas sit on the street immediately south of the clear delivery
+	# cells (0,0)-(2,0), so they are inside the grid rather than on the boundary
+	# hedge: the north edge of the map is a wall, and a pickup against it cannot
+	# be reached from the far side.
 	var half := bounds_half()
-	pickup_spot = Vector2(-half.x + CELL * 0.5, -half.y)
-	dropoff_spot = Vector2(-half.x + CELL * 2.5, -half.y)
+	pickup_spot = Vector2(-half.x + CELL * 0.5, -half.y + CELL)
+	dropoff_spot = Vector2(-half.x + CELL * 2.5, -half.y + CELL)
 	_plaza(Vector3(pickup_spot.x, 0, pickup_spot.y))
 	_plaza(Vector3(dropoff_spot.x, 0, dropoff_spot.y))
 	_ground()

@@ -27,6 +27,11 @@ const KNOB_SIZE := 96.0
 ## stick used, so both fit the layout without moving anything else. A cell is
 ## the whole hit target - the thumb is never asked to be precise.
 const DPAD_CELLS := 2
+## Actions this layer has pressed itself. Without this the layer cannot tell its
+## own held action from a keyboard's, and releases both - which is why a key
+## press did nothing while the touch pads were on screen.
+var _holding := {}
+
 ## Which directions the thumb currently holds. A D-pad takes diagonals by
 ## sitting on the corner between two cells, which is how every handheld does it.
 var _dpad := {}
@@ -322,6 +327,9 @@ func release_all() -> void:
 	_stick_live_frames = 0
 	_turbo_live_frames = 0
 	_fingers.clear()
+	for action in _holding:
+		Input.action_release(action)
+	_holding.clear()
 	_pinch_a = -1
 	_pinch_b = -1
 	_ride.set_meta("held", false)
@@ -660,7 +668,11 @@ func _process(_delta: float) -> void:
 	for action in want:
 		if want[action]:
 			Input.action_press(action)
-		elif Input.is_action_pressed(action):
+			_holding[action] = true
+		elif _holding.has(action):
+			# Only release what we pressed. Releasing an action we merely
+			# noticed being down would cancel the keyboard.
+			_holding.erase(action)
 			Input.action_release(action)
 
 	# Last-resort guard. If a release never arrives, the layer would drive the
