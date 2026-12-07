@@ -298,9 +298,7 @@ jobs:
           GODOT_APPLE_PLATFORM_PROVISIONING_PROFILE_UUID_RELEASE: ${{ steps.profile.outputs.uuid }}
           GODOT_APPLE_PLATFORM_PROFILE_SPECIFIER_RELEASE: ${{ steps.profile.outputs.name }}
         run: |
-          # Capture everything: Godot prints export errors to stderr, and the
-          # run log is not always downloadable, so this file is also uploaded
-          # as an artifact.
+          # Capture everything: Godot prints export errors to stderr.
           godot --headless --path . --export-release "iOS" "$IOS_EXPORT_PATH" > build/ios/godot-export.log 2>&1
           rc=$?
           cat build/ios/godot-export.log
@@ -540,18 +538,6 @@ jobs:
               echo "- IPA: \`$IPA\` ($(du -h "$IPA" | cut -f1))"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload build artifacts
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ios-build-${{ github.run_number }}
-          path: |
-            build/ios/ipa/*.ipa
-            build/ios/*.xcarchive/**/*.dSYM
-            ${{ runner.temp }}/*.log
-          if-no-files-found: warn
-          retention-days: 14
 
       - name: Remove keychain and profile
         if: always()

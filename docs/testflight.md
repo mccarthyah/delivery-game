@@ -8,10 +8,8 @@ distribution provisioning profile as secrets. The workflow never passes
 `-allowProvisioningUpdates`, so it cannot quietly fall back to Xcode's
 cloud-managed signing.
 
-> **Status:** the dry run passes — a signed `.ipa` is built, inspected and kept
-> as an artifact (run 9, commit `4bd14ad`). The **upload** path (`altool`) has
-> not been exercised yet, because dry runs skip it. Turn `dry_run` off for the
-> first real upload.
+> **Status:** working end to end. A signed `.ipa` is built and uploaded to
+> App Store Connect (run 10, commit `472d42c`, build 17, version 0.1.0).
 
 Three issues had to be fixed before the build worked, all now guarded:
 
@@ -26,12 +24,13 @@ Three issues had to be fixed before the build worked, all now guarded:
 | Trigger | Uploads? |
 | --- | --- |
 | Push a tag matching `v*` (e.g. `v0.2.0`) | Yes |
-| Manual run, `dry_run` left on (the default) | No — builds, validates, keeps the `.ipa` |
+| Manual run, `dry_run` left on (the default) | No — builds and validates, then discards the `.ipa` |
 | Manual run, `dry_run` turned off | Yes |
 
 A manual run defaults to a dry run on purpose: the first build on a new signing
-setup should not publish anything. The `.ipa` is kept as a workflow artifact
-either way.
+setup should not publish anything. A dry run builds and validates up to (but not
+including) the upload, and then discards the `.ipa` — nothing is published and
+nothing is retained.
 
 ## Values already configured
 
@@ -139,8 +138,8 @@ the profile before building: it fails outright if `get-task-allow` is `true`
    `method=app-store` and `signingStyle=manual`.
 8. Inspects the `.ipa` — prints the bundle identifier, versions, embedded
    profile name and signing authority — then validates and uploads with `altool`.
-9. Deletes the keychain, profile and API key, and uploads the `.ipa` plus the
-   `.dSYM` bundles as a workflow artifact (14 days).
+9. Deletes the keychain, profile and API key. No artifacts are uploaded: builds
+   live in App Store Connect, not in Actions storage.
 
 ### Versions and build numbers
 
