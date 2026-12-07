@@ -352,9 +352,10 @@ func _layout_readable_hud() -> void:
 	var edge := EDGE * _unit
 	_left.position = Vector2(edge, edge)
 	_right.scale = Vector2.ONE * _unit
-	# The ride box is right-anchored by its own width, so pull it in by the
-	# edge inset rather than hard-coding a canvas width that clips on a phone.
-	_right.position = Vector2(canvas.x - 312 * _unit - (edge - 28.0 * _unit), edge)
+	# The ride box is right-anchored by its own width; 312 units covers it with
+	# room for the edge inset, so it cannot clip on a narrow phone.
+	const RIDE_BOX_SPAN := 312.0
+	_right.position = Vector2(canvas.x - RIDE_BOX_SPAN * _unit, edge)
 	clock_box.scale = Vector2.ONE * _unit
 	var clock_y := (95.0 + edge / maxf(_unit, 0.001) - 18.0) if canvas.x < canvas.y else edge
 	clock_box.position = Vector2(canvas.x * 0.5 - 120 * _unit, clock_y)
