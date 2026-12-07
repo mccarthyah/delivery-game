@@ -307,11 +307,21 @@ jobs:
           echo "--- exported tree ---"
           ls -la build/ios
           if [ -z "$(find build/ios -maxdepth 2 -name '*.xcodeproj' -type d)" ]; then
-            # Surface the reason as annotations, which stay readable even when
-            # the log download is unavailable.
+            echo "::group::godot-export.log"
+            cat build/ios/godot-export.log || true
+            echo "::endgroup::"
+            # Surface the reason as annotations; these stay readable even when
+            # the run log download fails.
             while IFS= read -r line; do
               echo "::error::$line"
             done < <(grep -aE "ERROR|error:|No export template|Cannot export|failed|Invalid|missing" build/ios/godot-export.log | head -15)
+            # Godot reports an empty error list when
+            # application/ has no valid ETC2/ASTC import setting, so check that
+            # explicitly instead of leaving a blank message.
+            if grep -qa "due to configuration errors" build/ios/godot-export.log; then
+              echo "::error::Godot reported configuration errors. If the list below it is empty, the cause is rendering/textures/vram_compression/import_etc2_astc not being true."
+              echo "::error::  current project.godot value: $(grep -E '^textures/vram_compression/import_etc2_astc' project.godot || echo '(absent)')"
+            fi
             echo "::error::Godot did not produce an .xcodeproj (exit $rc)."
             exit 1
           fi
