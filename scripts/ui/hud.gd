@@ -20,7 +20,9 @@ const HINTS_DESKTOP := "WASD move   ·   Shift turbo   ·   Tab change ride   ·
 const HINTS_TOUCH := "Left stick to drive   ·   TURBO holds a boost   ·   Ride switches wheels"
 
 const MAP_SIZE := 196.0
-const PAD_ROW := 204.0  # stick pad diameter, matched by touch_controls.gd
+## Pad footprint, reported by the touch layer so the HUD never guesses wrong
+## about how much of the corner the thumbs own.
+var pad_height := 204.0
 const MAP_SPAN := 230.0  ## world units the minimap width covers
 
 
@@ -132,6 +134,15 @@ func set_tier(name: String) -> void:
 	tier_label.text = name
 
 
+## The touch layer calls this with its real on-screen footprint, so the HUD can
+## lift its bottom line and minimap clear of pads that scale with the screen.
+func set_pad_footprint(height: float) -> void:
+	pad_height = height
+	if _touch_mode:
+		_layout_bottom_text(true)
+		_place_map(true)
+
+
 ## Touch devices get no keyboard hint, and the bottom text has to lift clear of
 ## the on-screen pads. Everything is anchor/offset driven so this holds at any
 ## aspect ratio.
@@ -149,7 +160,7 @@ func is_touch_mode() -> bool:
 ## Bottom text sits above the pads when they are on. The pad footprint is
 ## PAD_ROW (204px) + 26px margin, so 250px of clearance covers it.
 func _layout_bottom_text(touch: bool) -> void:
-	var lift := 250.0 if touch else 30.0
+	var lift := (pad_height + 46.0) if touch else 30.0
 	var width := 680.0 if touch else 840.0
 	# Never let the bottom line span the whole screen on a narrow window.
 	var vis := get_viewport().get_visible_rect().size
@@ -174,7 +185,7 @@ func _place_map(touch: bool) -> void:
 	var margin := 28.0
 	var top := -MAP_SIZE - margin
 	if touch:
-		top = -MAP_SIZE - margin - PAD_ROW - 26.0
+		top = -MAP_SIZE - margin - pad_height - 26.0
 	map.anchor_left = 1.0
 	map.anchor_right = 1.0
 	map.anchor_top = 1.0

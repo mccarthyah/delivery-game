@@ -75,6 +75,11 @@ func _maybe_add_touch_controls() -> void:
 	_touch.camera_zoom = cam_rig.zoom
 	add_child(_touch)
 	hud.set_touch_mode(true)
+	# The layer lays out in _ready, which fires inside add_child, so its size is
+	# known now. Tell the HUD how tall the pads really are and keep it current
+	# when the screen changes.
+	hud.set_pad_footprint(_touch.pad_height())
+	_touch.footprint_changed.connect(hud.set_pad_footprint)
 
 
 ## Explicit entry point for the touch layer (tests, and hosts that hand the

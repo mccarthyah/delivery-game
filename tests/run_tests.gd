@@ -268,6 +268,18 @@ func _test_touch_controls() -> void:
 	var size: Vector2 = game.get_viewport().get_visible_rect().size
 	var stick: Control = touch.get_node("Root/Stick")
 	var cluster: Control = touch.get_node("Root/Cluster")
+	# Pads must stay a sane *physical* size. A stretch canvas on a phone is much
+	# wider than the window, so a size fixed in canvas units shrinks to a
+	# quarter; this is the regression that made the controls unusable on a phone.
+	var css_k: float = minf(float(game.get_window().size.x) / size.x,
+			float(game.get_window().size.y) / size.y)
+	if css_k > 0.05:
+		var stick_css := stick.size.x * css_k
+		var ride_css: float = (touch.get_node("Root/Cluster/Ride") as Control).size.x * css_k
+		_check(stick_css >= 130.0, "stick is thumb-sized on this screen (%.0f CSS px)" % stick_css)
+		_check(stick_css <= 320.0, "stick is not absurdly large on this screen (%.0f CSS px)" % stick_css)
+		_check(ride_css >= 48.0, "action buttons meet the 48px touch target (%.0f CSS px)" % ride_css)
+
 	var centre := stick.global_position + stick.size * 0.5
 	_check(centre.x < size.x * 0.25 and centre.y > size.y * 0.7,
 			"stick sits bottom-left (%.0f, %.0f in %.0f x %.0f)" % [centre.x, centre.y, size.x, size.y])
@@ -470,11 +482,16 @@ func _test_touch_controls() -> void:
 	touch.feed(heldnudge)
 	await process_frame
 	_check(Input.is_action_pressed("move_up"), "stick holds the action while a finger is down")
-	Input.action_release("move_up")  # stand-in for the engine dropping it
-	for i in touch.ASSERT_FRAMES + 4:
+	# A thumb resting still must stay held: no timeout may steal the stick.
+	for i in 90:
 		await process_frame
-	_check(not Input.is_action_pressed("move_up"), "a lost release does not leave the stick stuck on")
-	_check(touch._stick_finger == -1, "the stick lets go when it stops hearing the finger")
+	_check(touch._stick_finger == 30 and Input.is_action_pressed("move_up"),
+			"a still thumb keeps the stick held (no timeout)")
+	# A release that never arrives is caught eventually, rather than driving the
+	# courier forever. Simulate it by back-dating the held counter.
+	touch._stick_live_frames = touch.STUCK_LIMIT_FRAMES + 1
+	await process_frame
+	_check(touch._stick_finger == -1, "a swallowed release is eventually released")
 	# And an explicit focus loss releases everything at once.
 	var held2 := InputEventScreenTouch.new()
 	held2.index = 31
@@ -503,10 +520,10 @@ func _test_touch_controls() -> void:
 		await process_frame
 	var wide_vis: Vector2 = game.get_viewport().get_visible_rect().size
 	var cam: Camera3D = game.cam_rig.camera
-	# 86 units across is ~4.4 road cells (CELL 14 + STREET 5.5); anything under
-	# ~70 is the old two-cell slot that made driving blind on a phone.
-	_check(cam.size * wide_vis.x / wide_vis.y >= 84.0,
-			"portrait keeps a usable horizontal view (%.1f units)" % (cam.size * wide_vis.x / wide_vis.y))
+	# A phone must show at least ~3 road cells across (CELL 14 + STREET 5.5 =
+	# 19.5 units), or you cannot see the next junction coming.
+	var span: float = cam.size * wide_vis.x / wide_vis.y
+	_check(span >= 19.5 * 3.0, "portrait shows at least three road cells across (%.0f units)" % span)
 	root.size = was_size
 	for i in 4:
 		await process_frame

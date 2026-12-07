@@ -53,9 +53,9 @@ const HORIZON = hex('f2d9ae');
 const GROUND = hex('cdbb9e');
 const PAPER = hex('f5edda');
 const INK = hex('24202b');
-const ROAD = hex('71707a');
+const ROAD = hex('565762');
 const DASH = hex('f2e6bd');
-const SIDEWALK = hex('d8d2c2');
+const SIDEWALK = hex('e6e0d0');
 const GRASS = hex('8fae83');
 
 function faceShade(base, normal, isGround) {

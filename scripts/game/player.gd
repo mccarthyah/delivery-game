@@ -142,6 +142,12 @@ func _physics_process(delta: float) -> void:
 		SFX.set_engine(false, 40.0, -40.0)
 
 
+## Height of the middle of the drawn body, so a follow camera can frame the
+## figure rather than the ground it stands on.
+func body_centre_height() -> float:
+	return height * 0.55
+
+
 func speed_ratio() -> float:
 	return clampf(Vector2(velocity.x, velocity.z).length() / maxf(speed, 0.01), 0.0, 1.5)
 
@@ -165,6 +171,26 @@ func set_silhouette(hidden: bool) -> void:
 
 func is_silhouette() -> bool:
 	return _silhouette
+
+
+## A dark rim around every part of the courier. At phone distance the model is a
+## few dozen pixels tall, and without a contrasting edge it disappears into the
+## road or the pavement depending on where it is.
+func _outline_material() -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = Color("12101a")
+	m.cull_mode = BaseMaterial3D.CULL_FRONT
+	m.grow = true
+	m.grow_amount = 0.055
+	return m
+
+
+func _apply_outline(mesh: MeshInstance3D) -> void:
+	var existing := mesh.material_override
+	if existing is StandardMaterial3D and (existing as StandardMaterial3D).transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+		return  # the silhouette underlay is already ink
+	mesh.material_overlay = _outline_material()
 
 
 func _ink_overlay() -> StandardMaterial3D:
@@ -194,6 +220,7 @@ func _add(size: Vector3, pos: Vector3, colour: Color) -> MeshInstance3D:
 	mi.material_override = _mat(colour)
 	mi.position = pos
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_apply_outline(mi)
 	visual.add_child(mi)
 	meshes.append(mi)
 	return mi
@@ -211,6 +238,7 @@ func _add_cyl(radius: float, h: float, pos: Vector3, colour: Color, name := "") 
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if name != "":
 		mi.name = name
+	_apply_outline(mi)
 	visual.add_child(mi)
 	meshes.append(mi)
 	return mi
