@@ -362,7 +362,7 @@ func _show_help() -> void:
 			["Tab", "cycle your ride"],
 			["Mouse wheel", "zoom"],
 			["Esc", "pause / menu"],
-			["Touch", "left stick drives, TURBO holds a boost"],
+			["Touch", "D-pad drives, TURBO holds a boost"],
 			["", ""],
 			["Teal ring (P)", "pick up a parcel"],
 			["Terracotta ring (D)", "deliver it for cash"],

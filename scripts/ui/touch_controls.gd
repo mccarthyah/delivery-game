@@ -183,7 +183,7 @@ func _ready() -> void:
 ## ~55 CSS px, over the 48 px minimum touch target. Big screens keep the design
 ## size - a pad that size is a good target on a phone and a nuisance on a
 ## monitor.
-const PAD_SCREEN_SHARE := 0.42
+const PAD_SCREEN_SHARE := 0.46
 const MIN_PIXELS_PER_UNIT := 0.05
 const MAX_SCALE_LIMIT := 2.6
 ## Comfortable touch target, in window pixels. 48 is the hard accessibility
@@ -199,7 +199,7 @@ var _per_unit := 1.0
 ## size.
 func pixels_per_unit() -> float:
 	return _per_unit
-const MAX_STICK := 304.0   # design diameter (STICK_RADIUS * 2 * 1.15) in px
+const MAX_STICK := 360.0   # design diameter in px
 
 
 func _apply_scale() -> void:
@@ -559,38 +559,63 @@ func pad_rect() -> Rect2:
 	return Rect2(stick_centre() - Vector2.ONE * stick_radius(), Vector2.ONE * stick_radius() * 2.0)
 
 
+## Every D-pad button as a rect, in the pad's local space. Shared by the drawing
+## and the hit test so what you see is exactly what you can press.
+func dpad_rects() -> Dictionary:
+	var side: float = _stick_base.size.x if _stick_base != null else STICK_RADIUS * 2.0
+	var cell := side * 0.5
+	var c := Vector2.ONE * side * 0.5
+	var half := cell * DPAD_FILL
+	var out := {}
+	for d in [["move_up", Vector2(0, -1)], ["move_down", Vector2(0, 1)],
+			["move_left", Vector2(-1, 0)], ["move_right", Vector2(1, 0)]]:
+		var centre: Vector2 = c + (d[1] as Vector2) * cell * DPAD_REACH
+		out[d[0]] = Rect2(centre - Vector2.ONE * half, Vector2.ONE * half * 2.0)
+	return out
+
+
 ## Directions held by a thumb at `pos` on the D-pad. Cardinal cells plus the
 ## corners between them, so sliding a thumb round the pad steers continuously.
 func dpad_dirs(pos: Vector2) -> Dictionary:
 	var box := pad_rect()
 	if not box.has_point(pos):
 		return {}
-	var half := box.size * 0.5
-	# In cell units from the centre: -1 is left/up, +1 is right/down. A thumb
-	# anywhere in a cell (or on the seam between two) takes that direction.
-	var u := (pos - box.get_center()) / maxf(half.x, 0.001)
+	# Work in the pad's local square, which is what the rects are expressed in.
+	var local := pos - box.position
 	var out := {}
-	if u.x < -D_PAD_EDGE:
-		out["move_left"] = true
-	elif u.x > D_PAD_EDGE:
-		out["move_right"] = true
-	if u.y < -D_PAD_EDGE:
-		out["move_up"] = true
-	elif u.y > D_PAD_EDGE:
-		out["move_down"] = true
-	# A dead centre press is a real press: keep the last direction rather than
-	# stopping the courier dead in the middle of a drag.
-	if out.is_empty() and not _dpad.is_empty():
-		return _dpad.duplicate()
+	for action in dpad_rects():
+		if (dpad_rects()[action] as Rect2).has_point(local):
+			out[action] = true
+	if not out.is_empty():
+		return out
+	# Between the buttons: the nearest one still steers, so a thumb resting in
+	# the middle of the cross does something rather than nothing, and sliding
+	# across a gutter never stalls.
+	var u := (local / maxf(box.size.x, 0.001)) * 2.0 - Vector2.ONE
+	if absf(u.x) < D_PAD_EDGE and absf(u.y) < D_PAD_EDGE:
+		if not _dpad.is_empty():
+			return _dpad.duplicate()
+		return {}
+	if absf(u.x) > absf(u.y):
+		out["move_left" if u.x < 0.0 else "move_right"] = true
+	else:
+		out["move_up" if u.y < 0.0 else "move_down"] = true
 	return out
 
 
 ## The D-pad needs no dead zone in the analogue sense; this is just the size of
 ## the neutral centre so a touch right on the middle does not jitter.
-const D_PAD_EDGE := 0.22
-## How much of its cell each D-pad button fills. Below ~0.8 the four read as one
-## block; at 1.0 they touch and look like a single square.
-const DPAD_FILL := 0.76
+const D_PAD_EDGE := 0.26
+## Each arrow button's size as a fraction of the pad's half-size, and how far its
+## centre sits from the middle. These two are what stop the four buttons from
+## overlapping: with 0.76 the boxes piled on top of each other in the middle and
+## read as one block with three seams through it.
+## Each arrow is a separate box in a cross. Clearing the *perpendicular* pairs
+## too needs REACH - FILL > FILL, i.e. REACH > 2*FILL; at 0.66/0.50 the top and
+## left boxes still overlapped by a third of a cell in the corner. 0.70/0.30
+## leaves a 0.10-cell gutter on both axes, so the four read as four buttons.
+const DPAD_FILL := 0.30
+const DPAD_REACH := 0.70
 
 
 func _update_stick(pos: Vector2) -> void:
@@ -722,27 +747,23 @@ func _draw_stick_base() -> void:
 ## hit test uses, so what you see is exactly what you can press - including the
 ## corner seams that give diagonals.
 func _draw_dpad(b: Control) -> void:
+	var lit := Color(1.0, 0.97, 0.88, 1.0)
+	var dim := Color(0.96, 0.93, 0.85, 0.78)
+	var rects := dpad_rects()
 	var c := b.size * 0.5
 	var cell := b.size.x * 0.5
-	var lit := Color(1.0, 0.97, 0.88, 1.0)
-	var dim := Color(0.96, 0.93, 0.85, 0.72)
-	for d in [["move_up", Vector2(0, -1)], ["move_down", Vector2(0, 1)],
-			["move_left", Vector2(-1, 0)], ["move_right", Vector2(1, 0)]]:
-		var dir: Vector2 = d[1]
-		var on: bool = _dpad.get(d[0], false)
-		var centre := c + dir * cell * 0.5
-		# Four separate squares with a clear gutter between them. Sharing the
-		# pad square with a hairline gap made one grey blob that read as a
-		# joystick base rather than four buttons.
-		var half := cell * 0.5 * DPAD_FILL
-		var r := Rect2(centre - Vector2.ONE * half, Vector2.ONE * half * 2.0)
+	for action in rects:
+		var r: Rect2 = rects[action]
+		var on: bool = _dpad.get(action, false)
 		b.draw_rect(r, lit if on else dim, true)
 		b.draw_rect(r, UITheme.INK, false, 4.0 * _scale)
-		# Arrow, filling most of the cell so it is legible at arm's length.
-		var a := cell * 0.19
+		# Arrow, pointing outward from the middle of the cross.
+		var dir := (r.get_center() - c).normalized()
+		var centre := r.get_center()
+		var a := cell * 0.17
 		var tip := centre + dir * a
-		var back := centre - dir * a * 0.72
-		var side := Vector2(-dir.y, dir.x) * a * 0.92
+		var back := centre - dir * a * 0.75
+		var side := Vector2(-dir.y, dir.x) * a * 0.9
 		b.draw_colored_polygon(PackedVector2Array([tip, back + side, back - side]),
 				UITheme.INK)
 
