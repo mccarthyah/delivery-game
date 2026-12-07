@@ -32,7 +32,7 @@ These are not secret and live in the repository:
 | Setting | Value | Where |
 | --- | --- | --- |
 | Team ID | `9DYUUE6Y85` | `export_presets.cfg` and the workflow |
-| Bundle identifier | `top.velocedigital.11t03` | `export_presets.cfg` |
+| Bundle identifier | `top.velocedigital.11to3` | `export_presets.cfg` |
 | Minimum iOS | `15.0` | `export_presets.cfg` (Godot 4.7.2's floor) |
 
 ## Secrets to add

@@ -198,7 +198,7 @@ jobs:
         env:
           PROFILE_B64: ${{ secrets.IOS_PROVISIONING_PROFILE }}
           TEAM_ID: ${{ secrets.APPLE_TEAM_ID || vars.APPLE_TEAM_ID || secrets.IOS_TEAM_ID || vars.IOS_TEAM_ID || '9DYUUE6Y85' }}
-          BUNDLE_ID: ${{ vars.IOS_BUNDLE_ID || 'top.velocedigital.11t03' }}
+          BUNDLE_ID: ${{ vars.IOS_BUNDLE_ID || 'top.velocedigital.11to3' }}
         run: |
           PROFILE_DIR="$HOME/Library/MobileDevice/Provisioning Profiles"
           mkdir -p "$PROFILE_DIR"
@@ -244,7 +244,7 @@ jobs:
       - name: Configure iOS preset
         env:
           TEAM_ID: ${{ secrets.APPLE_TEAM_ID || vars.APPLE_TEAM_ID || secrets.IOS_TEAM_ID || vars.IOS_TEAM_ID || '9DYUUE6Y85' }}
-          BUNDLE_ID: ${{ vars.IOS_BUNDLE_ID || 'top.velocedigital.11t03' }}
+          BUNDLE_ID: ${{ vars.IOS_BUNDLE_ID || 'top.velocedigital.11to3' }}
         run: |
           rm -rf build/ios
           mkdir -p build/ios
@@ -349,7 +349,7 @@ jobs:
         id: ipa
         env:
           TEAM_ID: ${{ secrets.APPLE_TEAM_ID || vars.APPLE_TEAM_ID || secrets.IOS_TEAM_ID || vars.IOS_TEAM_ID || '9DYUUE6Y85' }}
-          BUNDLE_ID: ${{ vars.IOS_BUNDLE_ID || 'top.velocedigital.11t03' }}
+          BUNDLE_ID: ${{ vars.IOS_BUNDLE_ID || 'top.velocedigital.11to3' }}
           PROFILE_NAME: ${{ steps.profile.outputs.name }}
         run: |
           cat > build/ios/ExportOptions.plist <<PLIST
