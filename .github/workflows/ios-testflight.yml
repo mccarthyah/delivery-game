@@ -146,17 +146,22 @@ jobs:
         id: template-cache
         uses: actions/cache@v4
         with:
-          path: ~/.local/share/godot/export_templates/${{ env.GODOT_VERSION }}.stable/ios.zip
-          key: godot-template-${{ env.GODOT_RELEASE }}-ios
+          path: ~/Library/Application Support/Godot/export_templates
+          key: godot-template-${{ env.GODOT_RELEASE }}-ios-macos
 
       - name: Install iOS export template
         if: steps.template-cache.outputs.cache-hit != 'true'
         run: |
-          mkdir -p "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          # macOS resolves the Godot data dir to ~/Library/Application Support/Godot
+          # (capital G: OS_MacOS::get_godot_dir_name() capitalises the short name).
+          # This is NOT ~/.local/share, which is where the Linux web build puts it.
+          DEST="$HOME/Library/Application Support/Godot/export_templates/${GODOT_VERSION}.stable"
+          mkdir -p "$DEST"
           curl -fsSL -o templates.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_RELEASE}/Godot_v${GODOT_RELEASE}_export_templates.tpz"
           unzip -q templates.tpz 'templates/ios.zip'
-          mv templates/ios.zip "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/"
+          mv templates/ios.zip "$DEST/"
           rm -rf templates.tpz templates
+          ls -lh "$DEST"
 
       # -------------------------------------------------------------- Signing
       - name: Import distribution certificate into a temporary keychain
@@ -271,6 +276,16 @@ jobs:
             echo "::warning::$(grep -aE 'FAIL|SCRIPT ERROR' "$RUNNER_TEMP/test.log" | head -20 | tr '\n' '|')"
           fi
           exit "$status"
+
+      - name: Verify template is where Godot looks
+        run: |
+          DEST="$HOME/Library/Application Support/Godot/export_templates/${GODOT_VERSION}.stable/ios.zip"
+          if [ ! -f "$DEST" ]; then
+            echo "::error::ios.zip missing at $DEST"
+            find "$HOME/Library/Application Support" -name 'ios.zip' 2>/dev/null || true
+            exit 1
+          fi
+          echo "Template present: $DEST ($(du -h "$DEST" | cut -f1))"
 
       - name: Export Xcode project
         env:
