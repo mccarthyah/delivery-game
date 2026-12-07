@@ -179,10 +179,11 @@ filled in at build time, so no account details live in the repository.
 - Godot 4.7.2 reads the *release* provisioning profile UUID from the `_DEBUG`
   environment variable (an upstream quirk). The workflow sets both.
 - Only builds for physical devices (`iphoneos`); no simulator builds.
-- The app icon comes from `icon.svg` via `application/icon_interpolation`.
-  App Store Connect requires a 1024×1024 marketing icon; if upload complains
-  about a missing icon, set `storyboard/custom_image@3x` or supply
-  `application/additional_plist_content` assets.
+- The app icon comes from `icon.png` (1024×1024, RGB, no alpha) via
+  `application/icon_interpolation`, which Godot uses to generate every size in
+  the asset catalogue. The file must stay 1024×1024 and **opaque**: App Store
+  Connect rejects a marketing icon that carries an alpha channel, so
+  transparency in this file would fail the upload rather than the build.
 - `application/signature` (the legacy four-character `CFBundleSignature`) is
   left empty deliberately. Supply one only if App Store Connect asks for it.
 - The workflow uses `xcrun altool`, which Apple has marked **deprecated in

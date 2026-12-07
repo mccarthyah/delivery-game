@@ -41,9 +41,27 @@ func _init() -> void:
 	await _test_regressions()
 	await _test_menus()
 	await _test_touch_controls()
+	_test_project_icon()
 	_restore_state()
 	print("=== %d checks, %d failures ===" % [checks, failures])
 	quit(1 if failures > 0 else 0)
+
+
+## The project icon is resized into every slot of the iOS asset catalogue, so
+## its size and opacity matter to the export even though no scene draws it. An
+## alpha channel in particular builds fine and then fails App Store upload.
+func _test_project_icon() -> void:
+	var path: String = ProjectSettings.get_setting("application/config/icon", "")
+	_check(path.begins_with("res://"), "project icon is a res:// resource (%s)" % path)
+	var img := Image.load_from_file(ProjectSettings.globalize_path(path))
+	_check(img != null, "project icon decodes")
+	if img == null:
+		return
+	_check(img.get_width() == 1024 and img.get_height() == 1024,
+			"project icon is 1024x1024 (%dx%d)" % [img.get_width(), img.get_height()])
+	_check(img.detect_alpha() == Image.ALPHA_NONE,
+			"project icon is opaque, as the App Store requires")
+	_check(load(path) != null, "project icon loads as a texture")
 
 
 # --- progression -------------------------------------------------------------
