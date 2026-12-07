@@ -17,6 +17,11 @@ var _theme: Theme
 var _fade := 1.0
 var _left: VBoxContainer
 var _right: VBoxContainer
+## Display scaling for the HUD's own text boxes. NOTE: this is derived from
+## DisplayServer.window_get_size(), which reports *device* pixels on the web, so
+## it is NOT canvas-units-per-CSS-pixel and must never be used for edge insets -
+## a "28 unit" margin came out as 10.7 CSS px, which is why the corner text was
+## being eaten by the phone's rounded corner.
 var _unit := 1.0
 var _header_bg: ColorRect
 
@@ -30,9 +35,13 @@ var pad_height := 204.0
 ## Unusable band at the bottom of the display (home indicator, browser
 ## toolbar), in canvas units. Set by the game once the window exists.
 var safe_bottom := 0.0
-## Minimum distance every HUD element keeps from a screen edge, so nothing
-## crowds a rounded corner or the dynamic window. Scaled by _unit.
-const EDGE := 28.0
+## Minimum distance every HUD element keeps from a screen edge, as a share of
+## the short screen side. A share is unit-agnostic: 0.051 of the short side is
+## 20 CSS px on a 393-pt-wide phone and also 20 CSS px in landscape, whereas a
+## fixed canvas-unit margin was 10.7 and a fixed CSS conversion was wrong on
+## every device with a different DPR. Phones round 16-20 px off each corner,
+## and a notch/dynamic area needs clearance too.
+const EDGE_SHARE := 0.051
 const MAP_SPAN := 230.0  ## world units the minimap width covers
 
 
@@ -184,18 +193,39 @@ func is_touch_mode() -> bool:
 
 ## Bottom text sits above the pads when they are on. The pad footprint is
 ## PAD_ROW (204px) + 26px margin, so 250px of clearance covers it.
+## The objective is the line the player has to read while driving, so it lives
+## at the top of the screen under the header in every orientation - not in the
+## bottom-centre strip where it was competing with the pads for the same space.
+## Hints stay at the bottom (desktop only).
 func _layout_bottom_text(touch: bool) -> void:
-	var lift := (pad_height + 36.0 * _unit) if touch else 24.0 * _unit
-	var width := (680.0 if touch else 840.0) * _unit
-	# Never let the bottom line span the whole screen on a narrow window.
 	var vis := get_viewport().get_visible_rect().size
-	width = minf(width, maxf(vis.x - 40.0 * _unit, 320.0))
-	_anchor_bottom_centre(hints, width, lift, 19.0 * _unit)
-	_anchor_bottom_centre(dest_label, width, lift + 26.0 * _unit, 32.0 * _unit)
-	if vis.x < vis.y:
-		dest_label.set_anchors_preset(Control.PRESET_TOP_LEFT)
-		dest_label.position = Vector2(20, 180 if clock_box.visible else 110) * _unit
-		dest_label.size = Vector2(vis.x - 40 * _unit, 60 * _unit)
+	var vis_short := minf(vis.x, vis.y)
+	var lift := (pad_height + 36.0 * _unit) if touch else 24.0 * _unit
+	var hint_w := minf((680.0 if touch else 840.0) * _unit,
+			maxf(vis.x - vis_short * 0.10, 320.0))
+	_anchor_bottom_centre(hints, hint_w, lift, 19.0 * _unit)
+
+	# Objective: centred, full width minus the corner insets, directly under
+	# the header band.
+	var inset := _edge_units()
+	var obj_w := minf(vis_short * 1.45, maxf(vis.x - inset * 2.0, 240.0))
+	var band := 104.0 if vis.x >= vis.y else (250.0 if clock_box.visible else 180.0)
+	var obj_y := band * _unit + _header_gap()
+	dest_label.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	dest_label.position = Vector2((vis.x - obj_w) * 0.5, obj_y)
+	dest_label.size = Vector2(obj_w, vis_short * 0.12)
+
+
+## Air between the header band and the first line under it.
+func _header_gap() -> float:
+	return get_viewport().get_visible_rect().size.y * 0.012
+
+
+## The corner inset in canvas units, derived from the short screen side so it
+## holds at any DPR or aspect ratio.
+func _edge_units() -> float:
+	var vis := get_viewport().get_visible_rect().size
+	return minf(vis.x, vis.y) * EDGE_SHARE
 
 
 func _anchor_bottom_centre(c: Control, width: float, lift: float, height: float) -> void:
@@ -212,7 +242,7 @@ func _anchor_bottom_centre(c: Control, width: float, lift: float, height: float)
 ## The pads own the bottom-right corner; the map moves up out of their way.
 func _place_map(touch: bool) -> void:
 	# Keep the map off the rounded corner and the bottom inset.
-	var margin := maxf(20.0 * _unit, EDGE * _unit) + (safe_bottom if not touch else 0.0)
+	var margin := _edge_units() + (safe_bottom if not touch else 0.0)
 	var map_size := minf(156.0 * _unit, get_viewport().get_visible_rect().size.x * 0.28)
 	map.custom_minimum_size = Vector2.ONE * map_size
 	map.size = Vector2.ONE * map_size
@@ -349,15 +379,16 @@ func _layout_readable_hud() -> void:
 	_unit = 1.0 if DisplayServer.get_name() == "headless" else canvas.x / physical_width * clampf(physical_width / 1000.0, 0.85, 1.15)
 	_header_bg.size = Vector2(canvas.x, (250.0 if clock_box.visible else 180.0) * _unit if canvas.x < canvas.y else 104.0 * _unit)
 	_left.scale = Vector2.ONE * _unit
-	var edge := EDGE * _unit
+	var edge := _edge_units()
 	_left.position = Vector2(edge, edge)
 	_right.scale = Vector2.ONE * _unit
-	# The ride box is right-anchored by its own width; 312 units covers it with
-	# room for the edge inset, so it cannot clip on a narrow phone.
-	const RIDE_BOX_SPAN := 312.0
-	_right.position = Vector2(canvas.x - RIDE_BOX_SPAN * _unit, edge)
+	# Right-align the ride box against the same inset as the left one. Its own
+	# measured width is used, so a longer ride name cannot push it off-screen.
+	var ride_w := _right.size.x * _unit
+	_right.position = Vector2(canvas.x - ride_w - edge, edge)
 	clock_box.scale = Vector2.ONE * _unit
-	var clock_y := (95.0 + edge / maxf(_unit, 0.001) - 18.0) if canvas.x < canvas.y else edge
+	# Portrait stacks the clock under the money row; landscape has room beside it.
+	var clock_y := edge + canvas.y * 0.085 if canvas.x < canvas.y else edge
 	clock_box.position = Vector2(canvas.x * 0.5 - 120 * _unit, clock_y)
 	dest_label.add_theme_font_size_override("font_size", int(22 * _unit))
 	hints.add_theme_font_size_override("font_size", int(15 * _unit))
