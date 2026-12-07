@@ -1,36 +1,43 @@
 extends Control
-## End-of-day card shown when the delivery clock runs out (4 in-game hours).
-## Reached from gameplay once "the clock" is switched on.
+## Run statistics are separate from the lifetime wallet and unlock spending.
 
-const PAY_DETAIL := "You stopped at"
-
+var card: PanelContainer
 
 func _ready() -> void:
+	set_anchors_preset(Control.PRESET_TOP_LEFT)
+	theme = UITheme.make_theme()
 	UIKit.backdrop(self)
+	card = PanelContainer.new()
+	add_child(card)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	card.add_child(scroll)
 	var col := VBoxContainer.new()
-	col.set_anchors_preset(Control.PRESET_CENTER)
-	col.custom_minimum_size = Vector2(560, 0)
-	col.position = Vector2(-280, -220)
-	col.add_theme_constant_override("separation", 14)
-	add_child(col)
-
-	col.add_child(UIKit.label("QUITTING TIME", UIKit.EYEBROW, UITheme.FADED))
-	col.add_child(UIKit.label("It's 3 o'clock.", 64, UITheme.INK, true))
-	col.add_child(UIKit.label("The day's takings are counted and the parcels are done.", 22, UITheme.FADED))
-	col.add_child(UIKit.label(GameState.money_text(GameState.money), 96, UITheme.TERRACOTTA, true))
-	col.add_child(UIKit.label("%d deliveries on the books. Best day: %s." % [
-		GameState.deliveries_made, GameState.money_text(GameState.best_total)
-	], 20, UITheme.INK))
-
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_theme_constant_override("separation", 18)
+	scroll.add_child(col)
+	col.add_child(UIKit.label("SHIFT COMPLETE", 18, UITheme.TEAL, true))
+	col.add_child(UIKit.label("It's 3 o'clock.", 38, UITheme.INK, true))
+	col.add_child(UIKit.label("TODAY'S EARNINGS", 16, UITheme.FADED, true))
+	col.add_child(UIKit.label(GameState.money_text(int(GameState.last_run.earnings)), 64, UITheme.TERRACOTTA, true))
+	var detail := UIKit.label("%d deliveries this shift\nBest shift: %s\nWallet: %s" % [int(GameState.last_run.deliveries), GameState.money_text(GameState.best_day), GameState.money_text(GameState.money)], 22, UITheme.INK)
+	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(detail)
 	var again := UIKit.button("Another day", true)
-	again.pressed.connect(func():
-		SFX.play("click", -6.0)
-		get_tree().change_scene_to_file("res://scenes/game.tscn")
-	)
+	again.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/game.tscn"))
 	col.add_child(again)
 	var menu := UIKit.button("Main menu", false)
-	menu.pressed.connect(func():
-		SFX.play("back", -6.0)
-		get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
-	)
+	menu.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/main_menu.tscn"))
 	col.add_child(menu)
+	get_viewport().size_changed.connect(_layout)
+	_layout()
+
+func _layout() -> void:
+	var canvas := get_viewport().get_visible_rect().size
+	var width := 440.0 if canvas.x < canvas.y else 1000.0
+	var factor := canvas.x / width
+	scale = Vector2.ONE * factor
+	size = canvas / factor
+	var card_width := minf(560.0, size.x - 32)
+	card.position = Vector2((size.x - card_width) * 0.5, 24)
+	card.size = Vector2(card_width, size.y - 48)

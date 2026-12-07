@@ -52,10 +52,10 @@ jobs:
           rm templates.tpz
 
       - name: Import project
-        run: ./godot --headless --path . --import || true
+        run: ./godot --headless --path . --import
 
       - name: Run headless tests
-        run: ./godot --headless --path . --script res://tests/run_tests.gd
+        run: ./godot --headless --path . --rendering-method gl_compatibility --script res://tests/run_tests.gd
 
       - name: Export web build
         run: |

@@ -33,6 +33,7 @@ const PALETTE_ROOFS := [
 @export var east_west_roads: int = 6
 @export var road_length: float = 132.0
 @export var building_cap: int = 96
+@export var auto_generate := true
 
 ## Pickup and dropoff, in world units aligned to street crossings.
 ## Pickup and dropoff sit just off the streets bounding the clear delivery-loop
@@ -46,7 +47,7 @@ var buildings: Array[Dictionary] = []
 
 
 func _ready() -> void:
-	if not _built and not Engine.is_editor_hint():
+	if auto_generate and not _built and not Engine.is_editor_hint():
 		generate()
 
 
@@ -96,15 +97,15 @@ func generate(seed_value: int = 11) -> void:
 			build_block(_cell_centre(c, r), rng)
 			built += 1
 
-	# Both plazas sit on the street immediately south of the clear delivery
-	# cells (0,0)-(2,0), so they are inside the grid rather than on the boundary
-	# hedge: the north edge of the map is a wall, and a pickup against it cannot
-	# be reached from the far side.
+	# Start near the middle of the city, on reachable interior crossings.
 	var half := bounds_half()
-	pickup_spot = Vector2(-half.x + CELL * 0.5, -half.y + CELL)
-	dropoff_spot = Vector2(-half.x + CELL * 2.5, -half.y + CELL)
+	var start_col := north_south_roads / 2
+	var start_row := east_west_roads / 2
+	pickup_spot = Vector2(-half.x + CELL * start_col, -half.y + CELL * start_row)
+	dropoff_spot = Vector2(-half.x + CELL * mini(start_col + 2, north_south_roads - 2), pickup_spot.y)
 	_plaza(Vector3(pickup_spot.x, 0, pickup_spot.y))
 	_plaza(Vector3(dropoff_spot.x, 0, dropoff_spot.y))
+	_street_details()
 	_ground()
 	_boundary(rng)
 	_skyline(rng)
@@ -229,6 +230,17 @@ func _building(base: Vector3, w: float, d: float, h: float, rng: RandomNumberGen
 			break
 		_band(body.position, bw, bd, y, band_mat)
 
+	# A glazed entrance, shop sign and striped canvas awning.
+	var shop_colour: Color = [Color("358b80"), Color("cf694e"), Color("dbad50")][rng.randi_range(0, 2)]
+	_detail_box(self, Vector3(bw * 0.7, 1.45, 0.08), base + Vector3(0, 0.85, bd * 0.5 + 0.04), Color("294c5b"))
+	_detail_box(self, Vector3(bw * 0.88, 0.3, 0.13), base + Vector3(0, 2.1, bd * 0.5 + 0.06), shop_colour)
+	var canopy := _detail_box(self, Vector3(bw * 0.92, 0.14, 0.85), base + Vector3(0, 1.85, bd * 0.5 + 0.35), shop_colour)
+	canopy.rotation.x = 0.15
+	for stripe in 3:
+		_detail_box(self, Vector3(bw * 0.12, 0.15, 0.85), canopy.position + Vector3((stripe - 1) * bw * 0.27, 0.025, 0), Color("f3e5c8"))
+	_detail_box(self, Vector3(0.12, 1.5, 0.12), base + Vector3(0, 0.85, bd * 0.5 + 0.1), Color("e4d8bd"))
+	_detail_box(self, Vector3(bw * 0.35, 0.65, bd * 0.32), base + Vector3(-bw * 0.2, h + 0.7, bd * 0.15), Color("8f9e9c"))
+
 	# Roof cap + water tank.
 	var cap := MeshInstance3D.new()
 	var cap_box := BoxMesh.new()
@@ -263,6 +275,7 @@ func _building(base: Vector3, w: float, d: float, h: float, rng: RandomNumberGen
 
 	var collider := StaticBody3D.new()
 	collider.name = "Building"
+	collider.collision_layer = 2
 	collider.position = base + Vector3(0, h * 0.5, 0)
 	var shape := CollisionShape3D.new()
 	var cb := BoxShape3D.new()
@@ -272,24 +285,61 @@ func _building(base: Vector3, w: float, d: float, h: float, rng: RandomNumberGen
 	add_child(collider)
 
 
-func _band(centre: Vector3, w: float, d: float, y: float, mat: Material) -> void:
-	var south := MeshInstance3D.new()
-	var sb := BoxMesh.new()
-	sb.size = Vector3(w * 0.8, 0.5, 0.06)
-	south.mesh = sb
-	south.material_override = mat
-	south.position = Vector3(centre.x, y, centre.z + d * 0.5 + 0.03)
-	south.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(south)
+func _detail_box(parent: Node3D, dimensions: Vector3, at: Vector3, colour: Color) -> MeshInstance3D:
+	var mesh := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = dimensions
+	mesh.mesh = box
+	mesh.material_override = Palette.mat(colour, 0.8)
+	mesh.position = at
+	parent.add_child(mesh)
+	return mesh
 
-	var west := MeshInstance3D.new()
-	var wb := BoxMesh.new()
-	wb.size = Vector3(0.06, 0.5, d * 0.8)
-	west.mesh = wb
-	west.material_override = mat
-	west.position = Vector3(centre.x - w * 0.5 - 0.03, y, centre.z)
-	west.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(west)
+
+func _band(centre: Vector3, w: float, d: float, y: float, _mat: Material) -> void:
+	# Individual inset panes, batched into one draw per floor.
+	var panes := MultiMeshInstance3D.new()
+	var multi := MultiMesh.new()
+	multi.transform_format = MultiMesh.TRANSFORM_3D
+	multi.use_colors = true
+	var pane := BoxMesh.new()
+	pane.size = Vector3.ONE
+	multi.mesh = pane
+	var across := maxi(1, int(w / 1.3))
+	var along := maxi(1, int(d / 1.3))
+	multi.instance_count = across + along
+	var glass := StandardMaterial3D.new()
+	glass.albedo_color = Color.WHITE
+	glass.vertex_color_use_as_albedo = true
+	glass.roughness = 0.35
+	multi.mesh.surface_set_material(0, glass)
+	for i in across + along:
+		var south := i < across
+		var j := i if south else i - across
+		var count := across if south else along
+		var span := w if south else d
+		var offset := -span * 0.5 + span * (j + 0.5) / count
+		var at := Vector3(centre.x + offset, y, centre.z + d * 0.5 + 0.04) if south else Vector3(centre.x - w * 0.5 - 0.04, y, centre.z + offset)
+		var dimensions := Vector3(minf(0.72, w * 0.6), 0.9, 0.08) if south else Vector3(0.08, 0.9, minf(0.72, d * 0.6))
+		multi.set_instance_transform(i, Transform3D(Basis.from_scale(dimensions), at))
+		multi.set_instance_color(i, Color("f7d58e") if (j + int(y)) % 4 == 0 else Color("354f60"))
+	panes.multimesh = multi
+	panes.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(panes)
+
+
+func _street_details() -> void:
+	var half := bounds_half()
+	for row in range(1, east_west_roads - 1):
+		for col in range(1, north_south_roads - 1):
+			var at := Vector3(-half.x + col * CELL, 0, -half.y + row * CELL)
+			for stripe in 6:
+				_detail_box(self, Vector3(0.48, 0.025, 1.35), at + Vector3(-1.9 + stripe * 0.75, 0.085, 3.55), Color("eee5ce"))
+			if (row + col) % 2 == 0:
+				var corner := at + Vector3(3.05, 0, 3.05)
+				_detail_box(self, Vector3(0.16, 3.4, 0.16), corner + Vector3(0, 1.7, 0), Color("344d50"))
+				_detail_box(self, Vector3(0.5, 0.45, 0.5), corner + Vector3(0, 3.4, 0), Color("ffe3a0"))
+				_detail_box(self, Vector3(0.7, 0.12, 0.7), corner + Vector3(0, 3.7, 0), Color("344d50"))
 
 
 func _skyline(rng: RandomNumberGenerator) -> void:
@@ -319,26 +369,57 @@ func _skyline(rng: RandomNumberGenerator) -> void:
 
 
 func _marker(label: String, world_pos: Vector2, colour: Color) -> void:
+	var marker := Node3D.new()
+	marker.name = "PickupMarker" if label == "P" else "DropoffMarker"
+	marker.position = Vector3(world_pos.x, 0, world_pos.y)
+	add_child(marker)
 	var ring := MeshInstance3D.new()
-	var c := CylinderMesh.new()
-	c.top_radius = 2.3
-	c.bottom_radius = 2.3
-	c.height = 0.06
-	ring.mesh = c
-	ring.material_override = Palette.flat(colour.lightened(0.1))
-	ring.position = Vector3(world_pos.x, 0.1, world_pos.y)
-	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(ring)
-
+	var torus := TorusMesh.new()
+	torus.inner_radius = 1.9
+	torus.outer_radius = 2.35
+	ring.mesh = torus
+	ring.material_override = Palette.flat(colour)
+	ring.position.y = 0.18
+	marker.add_child(ring)
+	var pole := _detail_box(marker, Vector3(0.12, 2.7, 0.12), Vector3(0, 1.35, 0), colour)
+	pole.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var badge := _detail_box(marker, Vector3(1.5, 1.25, 0.18), Vector3(0, 3.0, 0), colour)
+	badge.rotation_degrees.x = -25
 	var lbl := Label3D.new()
 	lbl.text = label
 	lbl.font = UITheme.BOLD_FONT
-	lbl.font_size = 128
-	lbl.pixel_size = 0.01
-	lbl.modulate = colour.darkened(0.3)
-	lbl.position = Vector3(world_pos.x, 1.6, world_pos.y)
-	lbl.rotation_degrees = Vector3(-52, 0, 0)
-	add_child(lbl)
+	lbl.font_size = 96
+	lbl.pixel_size = 0.012
+	lbl.modulate = UITheme.PAPER
+	lbl.position = Vector3(0, 3.0, 0.18)
+	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lbl.no_depth_test = true
+	marker.add_child(lbl)
+
+
+func next_route() -> void:
+	# Jobs sit on interior crossings: reachable with every ground vehicle.
+	var previous := dropoff_spot
+	var half := bounds_half()
+	for attempt in 24:
+		pickup_spot = Vector2(-half.x + randi_range(1, north_south_roads - 2) * CELL,
+			-half.y + randi_range(1, east_west_roads - 2) * CELL)
+		if pickup_spot.distance_to(previous) >= CELL:
+			break
+	if pickup_spot.distance_to(previous) < CELL:
+		pickup_spot.x = -half.x + (1 if pickup_spot.x > 0 else north_south_roads - 2) * CELL
+	for attempt in 24:
+		dropoff_spot = Vector2(-half.x + randi_range(1, north_south_roads - 2) * CELL,
+			-half.y + randi_range(1, east_west_roads - 2) * CELL)
+		if dropoff_spot.distance_to(pickup_spot) >= CELL * 1.5:
+			break
+	# Even the smallest map has a crossing away from the current pickup.
+	if dropoff_spot.distance_to(pickup_spot) < CELL:
+		dropoff_spot = Vector2(-half.x + CELL, -half.y + CELL)
+		if dropoff_spot.distance_to(pickup_spot) < CELL:
+			dropoff_spot.x += CELL * 2
+	$PickupMarker.position = Vector3(pickup_spot.x, 0, pickup_spot.y)
+	$DropoffMarker.position = Vector3(dropoff_spot.x, 0, dropoff_spot.y)
 
 
 ## Playable extent in XZ (world units): from the east/north edge streets to
@@ -407,6 +488,7 @@ func _boundary(rng: RandomNumberGenerator) -> void:
 		add_child(mi)
 		var body := StaticBody3D.new()
 		body.name = "Boundary"
+		body.collision_layer = 4
 		body.position = centre + Vector3(0, 3.0, 0)
 		var shape := CollisionShape3D.new()
 		var cb := BoxShape3D.new()
@@ -447,6 +529,7 @@ func _park(centre: Vector3, rng: RandomNumberGenerator) -> void:
 		add_child(crown)
 	var collider := StaticBody3D.new()
 	collider.name = "Park"
+	collider.collision_layer = 2
 	collider.position = centre + Vector3(0, 4.0, 0)
 	var shape := CollisionShape3D.new()
 	var cb := BoxShape3D.new()

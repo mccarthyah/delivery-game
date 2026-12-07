@@ -2,10 +2,10 @@ extends Node3D
 ## Golden-hour lighting: warm sky, long soft key light, cool ink-ish shadows.
 ## Everything is built in code so the look lives in one readable place.
 
-@export var sun_energy := 1.25
+@export var sun_energy := 0.95
 @export var sun_angle_deg := Vector3(-52.0, -38.0, 0.0)
 @export var sun_colour := Color(1.0, 0.94, 0.84)
-@export var ambient_energy := 0.72
+@export var ambient_energy := 0.45
 @export var ambient_colour := Color(0.78, 0.82, 0.92)
 
 
@@ -22,12 +22,12 @@ func _ready() -> void:
 	psm.sun_curve = 0.12
 	sky.sky_material = psm
 	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_sky_contribution = 0.55
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_sky_contribution = 0.0
 	env.ambient_light_color = ambient_colour
 	env.ambient_light_energy = ambient_energy
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 1.05
+	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	env.tonemap_exposure = 0.85
 	env.tonemap_white = 6.0
 	# SSAO is a Forward+ feature; the Compatibility renderer (used by the web
 	# build) ignores it, so only ask for it when it can be honoured.

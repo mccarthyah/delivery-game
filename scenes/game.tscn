@@ -16,6 +16,7 @@ script = ExtResource("2_env")
 
 [node name="City" type="Node3D" parent="."]
 script = ExtResource("3_city")
+auto_generate = false
 
 [node name="Traffic" type="Node3D" parent="."]
 script = ExtResource("4_traffic")
