@@ -20,8 +20,6 @@ boot_splash/show_image=false
 config/icon="res://icon.svg"
 
 [autoload]
-Probe="*res://scripts/_probe.gd"
-
 GameState="*res://scripts/game_state.gd"
 
 [display]

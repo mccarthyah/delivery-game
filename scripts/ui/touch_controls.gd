@@ -26,6 +26,10 @@ signal safe_area_dirty
 const DEAD_ZONE := 0.12  # of the stick radius; a thumb is not a joystick
 const STICK_RADIUS := 156.0  # at DESIGN size; scales with the screen
 const KNOB_SIZE := 96.0
+## Margin baked into each pad box beyond its visible circle: one on each side of
+## both pads. Referenced by the width budget as well as the layout, so the two
+## cannot drift apart and let the pads overlap.
+const PAD_BOX_PAD := 30.0
 ## The D-pad is a square of four 44-unit cells drawn inside the same pad box the
 ## stick used, so both fit the layout without moving anything else. A cell is
 ## the whole hit target - the thumb is never asked to be precise.
@@ -197,13 +201,13 @@ func _ready() -> void:
 ## fraction of it is a fraction of the physical screen on any device).
 ##
 ## PAD_SCREEN_SHARE is the stick's diameter as a share of the short screen side.
-const PAD_SCREEN_SHARE := 0.38
+const PAD_SCREEN_SHARE := 0.46
 ## The pads sit *above* the bottom edge rather than touching it. Anchored flush
 ## to the bottom, a browser's dynamic toolbar, an iOS home indicator or the
 ## rounded corner of a phone clips them - and on the web the canvas is the full
 ## window, so "flush to the canvas" is not "flush to the visible screen".
 ## As a share of the short screen side so it scales with the device.
-const BOTTOM_LIFT := 0.22
+const BOTTOM_LIFT := 0.10
 const MIN_PIXELS_PER_UNIT := 0.05
 const MAX_SCALE_LIMIT := 2.6
 ## Comfortable touch target, in window pixels. 48 is the hard accessibility
@@ -247,12 +251,19 @@ func _apply_scale() -> void:
 	#    of the room they can occupy. Without this a wide, shallow canvas (a
 	#    landscape phone, or the web canvas filling a browser window) pushes the
 	#    pads off the bottom instead of shrinking them.
-	var room_x := vis.x / 2.35
+	# Both pads plus their margins and a thumb-width gutter must fit across the
+	# width. A pad box is 2*STICK_RADIUS + PAD_BOX_PAD (the margin baked into
+	# stick_radius), and there are two margins outside them, so the pair costs
+	# 4*STICK_RADIUS + 4*PAD_BOX_PAD plus the gutter. Solving that for the scale
+	# gives the width limit directly, instead of dividing the width by a magic
+	# number that silently let the pads overlap on a narrow screen.
+	var room_x := maxf(vis.x - _pad_gutter(vis), 1.0)
 	# One box has to fit above the lift, with a matching gap at the top so the
 	# pads do not look pinned to the header.
-	var room_y := maxf(vis.y - _bottom_lift() - 30.0 * _scale, 1.0)
+	var room_y := maxf(vis.y - _bottom_lift() - PAD_BOX_PAD * _scale, 1.0)
+	var pair_units := 4.0 * STICK_RADIUS + 4.0 * PAD_BOX_PAD
 	var want_scale_fit := minf(minf(want / (STICK_RADIUS * 2.0 * per_unit),
-			room_x / (STICK_RADIUS * 2.0)), room_y / (STICK_RADIUS * 2.0))
+			room_x / pair_units), room_y / (STICK_RADIUS * 2.0))
 	var want_scale := want_scale_fit
 	# A phone is ~0.24 window px per canvas unit; a desktop is ~1. Anything far
 	# below that is a broken measurement, not a very small phone.
@@ -269,6 +280,12 @@ func _apply_scale() -> void:
 func _on_viewport_resized() -> void:
 	_apply_scale()
 	safe_area_dirty.emit()
+
+
+## The gap left between the two pads, so two thumbs do not collide in the
+## middle of a narrow screen.
+func _pad_gutter(vis: Vector2) -> float:
+	return minf(vis.x, vis.y) * 0.02
 
 
 ## Re-run the layout, e.g. after safe_bottom changes.
@@ -288,8 +305,8 @@ func _layout_pads() -> void:
 	if _stick_base == null:
 		return
 	var r := STICK_RADIUS * _scale
-	var pad := r * 2.0 + 30.0 * _scale
-	var margin := 30.0 * _scale
+	var pad := r * 2.0 + PAD_BOX_PAD * _scale
+	var margin := PAD_BOX_PAD * _scale
 	# Lifted off the bottom so a home indicator, a browser toolbar or a rounded
 	# corner cannot clip the pad.
 	var lift := _bottom_lift()
@@ -321,34 +338,30 @@ func _layout_pads() -> void:
 	cluster.size = Vector2(box, box)
 	cluster.queue_redraw()
 
-	# Three axis-aligned squares packed into a circle. This is solved
-	# numerically offline and the optimum hard-coded, because two earlier
-	# hand-derived attempts were both wrong in the same way: they measured each
-	# button's distance from the middle by its *centre* and ignored that the
-	# corner of the square sticks out a further side*sqrt(2)/2, so buttons
-	# overflowed the rim. The true constraints are
-	#   rim:        |centre_i| + side*sqrt(2)/2 <= R
-	#   separation: max(|dx|,|dy|) >= side + gap   (axis-aligned squares)
-	# and the largest side that satisfies both, over every placement, is
-	# 0.733*R - the two upper buttons a little above the middle and the third
-	# centred below them. That is ~88% of the best known packing for three
-	# squares in a circle, so there is very little left on the table.
+	# Three buttons in a 2-over-1 grid filling the square pad box. An earlier
+	# revision packed them inside the drawn circle, which cost a third of the
+	# available size: packing three squares into a circle caps the side at
+	# 0.733R, while the same three in the square the circle is drawn in reach
+	# 0.983R - 34% larger buttons for the identical footprint. The circle is a
+	# decoration, so it no longer dictates the button size.
 	#
-	# NOTE: the value is a *fraction of the radius*. Multiplying it by the
-	# diameter instead under-sizes the buttons by half, which is the other
-	# mistake this layout has made.
-	const PACK_SIDE := 0.7329      # button side, as a fraction of the radius
-	const PACK_RING := 0.3857      # half the gap between the upper pair, / R
-	const PACK_UPPER := 0.2829     # how far above the middle the upper pair sits
-	const PACK_TURBO := 0.4800     # how far below the middle the solo button sits
-	# `disc` is already a radius (the box below is disc*2), so use it as one.
+	#   b | g | b
+	#     b (centred)
+	# with g a small share of the box so the buttons do not touch.
+	const GRID_GAP := 0.035      # gap, as a share of the box side
+	var gap := box * GRID_GAP
+	# Two cells plus the gap fill the box exactly, so a cell centre sits
+	# (cell + gap)/2 from the middle - not cell + gap/2, which overshot by half
+	# a button and pushed the upper pair outside the pad entirely.
+	var cell := (box - gap) * 0.5
+	var col := (cell + gap) * 0.5
+	var row := (cell + gap) * 0.5
 	var radius := disc
-	var ring := PACK_RING * radius
-	var pts := [Vector2(-ring, -PACK_UPPER * radius), Vector2(ring, -PACK_UPPER * radius),
-			Vector2(0.0, PACK_TURBO * radius)]
-	var fitted := PACK_SIDE * radius
+	var ring := col
+	var pts := [Vector2(-col, -row), Vector2(col, -row), Vector2(0.0, row)]
+	var fitted := cell
 	# A real thumb target, but never above what fits: on a very small screen a
-	# slightly cramped button still beats one that spills out of the circle.
+	# slightly cramped button still beats one that spills out of the pad.
 	var floor_px := minf(MIN_TARGET_PX / maxf(_per_unit, 0.001), fitted)
 	var action := clampf(fitted, floor_px, fitted)
 	var turbo := action
@@ -382,7 +395,7 @@ func vis_width() -> float:
 func pad_height() -> float:
 	if _stick_base == null:
 		return 0.0
-	return _stick_base.size.y + 30.0 * _scale + _bottom_lift()
+	return _stick_base.size.y + PAD_BOX_PAD * _scale + _bottom_lift()
 
 
 ## Screen-space centre of the stick, from the control itself rather than from
@@ -887,11 +900,26 @@ func _draw_dpad(b: Control) -> void:
 
 ## The right-hand disc. Drawn at the box's inscribed radius so the visible rim
 ## is exactly the region the buttons are laid out inside.
+## The pad is a rounded square: the three buttons fill it as a 2-over-1 grid,
+## so the backing has to be the same shape or the buttons look like they
+## spilled out of the circle they were drawn in.
 func _draw_cluster(b: Control) -> void:
-	var c := b.size * 0.5
-	var r := minf(b.size.x, b.size.y) * 0.5
-	b.draw_circle(c, r, Color(0.12, 0.10, 0.16, 0.20))
-	b.draw_arc(c, r, 0.0, TAU, 56, Color(1, 1, 1, 0.32), 4.0 * _scale, true)
+	var side := minf(b.size.x, b.size.y)
+	var box := Rect2((b.size - Vector2(side, side)) * 0.5, Vector2(side, side))
+	var radius := side * 0.14
+	b.draw_style_box(_pad_box(Color(0.12, 0.10, 0.16, 0.22), radius), box)
+
+
+## A rounded-rect StyleBox in one colour, so the square pad matches the round
+## buttons' look without adding a texture.
+func _pad_box(colour: Color, radius: float) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = colour
+	sb.set_corner_radius_all(int(radius))
+	sb.set_border_width_all(int(maxf(2.0, 3.0 * _scale)))
+	sb.border_color = Color(1, 1, 1, 0.30)
+	sb.anti_aliasing = true
+	return sb
 
 
 func _draw_knob() -> void:
