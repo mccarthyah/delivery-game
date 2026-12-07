@@ -21,7 +21,7 @@ signal zoom_changed(amount: float)
 signal footprint_changed(height: float)
 
 const DEAD_ZONE := 0.12  # of the stick radius; a thumb is not a joystick
-const STICK_RADIUS := 132.0  # at DESIGN size; scales with the screen
+const STICK_RADIUS := 156.0  # at DESIGN size; scales with the screen
 const KNOB_SIZE := 96.0
 ## The D-pad is a square of four 44-unit cells drawn inside the same pad box the
 ## stick used, so both fit the layout without moving anything else. A cell is
@@ -37,6 +37,17 @@ var _holding := {}
 var _dpad := {}
 const ACTION_BUTTON := 88.0
 const TURBO_SIZE := 104.0
+## The right-hand pad is a disc, matching the stick on the left. Its radius is a
+## share of the stick radius so the two pads read as a matched pair, and the
+## three buttons are laid out on an arc inside it. This replaced a square
+## cluster whose buttons sat in a column and spilled outside the wheel arc.
+const RIGHT_PAD_SHARE := 0.92
+## Distance of each button's centre from the disc centre, as a share of the
+## disc radius. Ride and pause sit on the upper arc, turbo low and centred where
+## a thumb naturally falls. The three are placed as a cluster inside the rim
+## rather than in two rows: two rows put the upper pair too close together to
+## fit a thumb-sized button between them.
+const RIGHT_RING := 0.54
 const PINCH_MIN := 0.55
 const PINCH_MAX := 1.8
 
@@ -80,10 +91,11 @@ const STUCK_LIMIT_FRAMES := 3600
 const DESIGN := Vector2(1600.0, 900.0)
 var _scale := 1.0
 
-## "dpad" or "stick". The D-pad is the default: a thumb on a phone wants a
-## definite press with no travel, not a small analogue stick it has to find the
-## centre of. The stick is kept because it suits a tablet or a mouse.
-var input_mode := "dpad"
+## "stick" or "dpad". The stick is the default: on a phone it doubles as the
+## place the thumb already rests, and the analogue travel is what makes the
+## courier feel continuous rather than stepped. The D-pad is kept because the
+## tests exercise both paths and it is still the crispest option for a mouse.
+var input_mode := "stick"
 
 ## Camera zoom, mirrored from the game so a pinch can scale from it.
 var camera_zoom := 1.0
@@ -134,38 +146,41 @@ func _ready() -> void:
 	_stick_base.add_child(_stick_knob)
 	_center_knob()
 
-	# Right thumb cluster: turbo sits close to the thumb, ride and pause above it.
+	# Right thumb pad: one disc, matching the stick on the left, with ride and
+	# pause on its upper arc and turbo low and centred. _layout_pads positions
+	# the buttons; this only has to create them and draw the disc.
 	var cluster := Control.new()
 	cluster.name = "Cluster"
 	cluster.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var cw := ACTION_BUTTON * 2 + 20
-	var ch := TURBO_SIZE + ACTION_BUTTON + 34
-	cluster.custom_minimum_size = Vector2(cw, ch)
-	cluster.size = Vector2(cw, ch)
+	var box := (STICK_RADIUS * RIGHT_PAD_SHARE) * 2.0
+	cluster.custom_minimum_size = Vector2(box, box)
+	cluster.size = Vector2(box, box)
 	cluster.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	cluster.offset_left = -cw - 26
+	cluster.offset_left = -box - 26
 	cluster.offset_right = -26
-	cluster.offset_top = -ch - 26
+	cluster.offset_top = -box - 26
 	cluster.offset_bottom = -26
+	cluster.draw.connect(_draw_cluster.bind(cluster))
 	root.add_child(cluster)
 
 	_turbo = _action_button(TURBO_SIZE)
 	_turbo.name = "Turbo"
-	_turbo.position = Vector2(cw * 0.5 - TURBO_SIZE * 0.5, ACTION_BUTTON + 34)
 	_turbo.draw.connect(_draw_turbo.bind(_turbo))
 	cluster.add_child(_turbo)
 
 	_ride = _action_button(ACTION_BUTTON)
 	_ride.name = "Ride"
-	_ride.position = Vector2(0, 0)
 	_ride.draw.connect(_draw_ride.bind(_ride))
 	cluster.add_child(_ride)
 
 	_pause = _action_button(ACTION_BUTTON)
 	_pause.name = "Pause"
-	_pause.position = Vector2(ACTION_BUTTON + 20, 0)
 	_pause.draw.connect(_draw_pause.bind(_pause))
 	cluster.add_child(_pause)
+	# Position the buttons once at design scale, so the layout is correct even if
+	# _apply_scale declines to run (a headless harness window, or a resize in
+	# progress). _apply_scale re-runs this with the real scale when it can.
+	_layout_pads()
 	_apply_scale()
 
 
@@ -248,35 +263,74 @@ func _layout_pads() -> void:
 	_stick_knob.size = _stick_knob.custom_minimum_size
 	_stick_knob.pivot_offset = _stick_knob.size * 0.5
 	_center_knob()
-	# Cluster, bottom right. Buttons get their own scale: they must stay a
-	# comfortable touch target even when the stick is capped by the width, and
-	# on a narrow phone the stick cap is what bites.
-	var action_scale := maxf(_scale, MIN_TARGET_PX / maxf(_per_unit * ACTION_BUTTON, 0.001))
-	# Never let the cluster crowd the stick off the screen: the two share the
-	# bottom row, so the cluster may only take what is left of the width.
-	var stick_w := _stick_base.size.x
-	var room := maxf(vis_width() - stick_w - margin * 2.0, ACTION_BUTTON)
-	var max_action := room / (2.0 + 20.0 / 88.0)
-	action_scale = minf(action_scale, maxf(max_action / ACTION_BUTTON, 0.85))
-	var action := ACTION_BUTTON * action_scale
-	var turbo := TURBO_SIZE * action_scale
-	var gap := 20.0 * action_scale
-	var cw := action * 2.0 + gap
-	var ch := turbo + action + gap * 2.0
+
+	# Right pad: a disc the same order of size as the stick, with the three
+	# buttons on an arc inside it. The disc takes the *whole* box, so the rim is
+	# the hit region's rim and nothing spills outside it.
 	var cluster: Control = _pause.get_parent()
-	cluster.offset_left = -cw - margin
+	var disc := stick_radius() * RIGHT_PAD_SHARE
+	var box := disc * 2.0
+	cluster.offset_left = -box - margin
 	cluster.offset_right = -margin
-	cluster.offset_top = -ch - margin
+	cluster.offset_top = -box - margin
 	cluster.offset_bottom = -margin
-	cluster.custom_minimum_size = Vector2(cw, ch)
-	for b in [[_ride, Vector2(0, 0), action], [_pause, Vector2(action + gap, 0), action],
-			[_turbo, Vector2(cw * 0.5 - turbo * 0.5, action + gap * 2.0), turbo]]:
-		var c: Control = b[0]
-		c.position = b[1]
-		c.custom_minimum_size = Vector2(b[2], b[2])
-		c.size = c.custom_minimum_size
-		c.pivot_offset = c.size * 0.5
-		c.queue_redraw()
+	cluster.custom_minimum_size = Vector2(box, box)
+	cluster.size = Vector2(box, box)
+	cluster.queue_redraw()
+
+	# A button fits if its centre plus its radius stays inside the disc. The
+	# upper pair sits further from the centre than the ring alone implies
+	# (sqrt(ring^2 + 0.55^2 ring^2)), so the ceiling is measured on that radius,
+	# not on the ring. Sizing from *screen* pixels first: MIN_TARGET_PX is the
+	# whole point of this pad.
+	var ring := RIGHT_RING * disc
+	# Size the buttons from the geometry that actually constrains them, rather
+	# than from a guessed formula. Three centres form a triangle; a button fits
+	# if it (a) stays inside the rim with a margin and (b) leaves a gap to its
+	# nearest neighbour. Solving (a) and (b) for the button size gives the
+	# largest that works, and the layout below is derived from that number, so
+	# the two can never disagree.
+	var inner := disc * 0.99  # outer placement circle, with a little air
+	var upper_y := -ring * 0.55
+	var turbo_y := ring * 0.85
+	var pts := [Vector2(-ring, upper_y), Vector2(ring, upper_y), Vector2(0.0, turbo_y)]
+	# The buttons are axis-aligned squares, so two of them are clear of each
+	# other when they clear on *either* axis - not when their centres are a
+	# button apart. Using the centre distance here let diagonal neighbours
+	# overlap, which is exactly what happened.
+	var gap := 12.0 * _scale
+	var fit_sep := 1e9
+	for i in pts.size():
+		for j in range(i + 1, pts.size()):
+			var dx := absf((pts[i] as Vector2).x - (pts[j] as Vector2).x)
+			var dy := absf((pts[i] as Vector2).y - (pts[j] as Vector2).y)
+			fit_sep = minf(fit_sep, maxf(dx, dy) - gap)
+	var fit_rim := 2.0 * (inner - maxf(maxf(pts[0].length(), pts[1].length()), pts[2].length()))
+	var ceiling := minf(fit_rim, fit_sep)
+	# The floor is a real thumb target, but never above the ceiling: on a very
+	# small screen a slightly cramped button still beats an overlapping one.
+	var floor_px := minf(MIN_TARGET_PX / maxf(_per_unit, 0.001), ceiling)
+	var want := MIN_TARGET_PX / maxf(_per_unit, 0.001)  # canvas units for 64 CSS px
+	var action := clampf(want, floor_px, ceiling)
+	var turbo := clampf(want * 1.15, action, ceiling)
+	var c := Vector2(box, box) * 0.5
+	var place := {
+		_ride: c + pts[0],
+		_pause: c + pts[1],
+		_turbo: c + pts[2],
+	}
+	# Order matters. custom_minimum_size must be settled before size (Godot
+	# clamps size up to the minimum), and position last, because a Control whose
+	# minimum grows gets re-positioned by the parent. Setting position before the
+	# minimum was final left Pause outside the disc entirely.
+	for b in place:
+		var ctrl: Control = b
+		var side := turbo if ctrl == _turbo else action
+		ctrl.custom_minimum_size = Vector2(side, side)
+		ctrl.size = Vector2(side, side)
+		ctrl.pivot_offset = Vector2(side, side) * 0.5
+		ctrl.position = (place[ctrl] as Vector2) - Vector2(side, side) * 0.5
+		ctrl.queue_redraw()
 	_stick_base.queue_redraw()
 	footprint_changed.emit(pad_height())
 
@@ -298,8 +352,14 @@ func stick_centre() -> Vector2:
 	return _stick_base.get_global_transform_with_canvas() * (_stick_base.size * 0.5)
 
 
+## The radius the player sees, and the radius the knob may travel. Derived from
+## the control box (which includes the margin) rather than from STICK_RADIUS, so
+## the drawn rim and the knob's limit are the same circle - a knob flung to the
+## edge cannot leave the ring it is sitting in.
 func stick_radius() -> float:
-	return STICK_RADIUS * _scale
+	if _stick_base == null or _stick_base.size.x <= 0.0:
+		return STICK_RADIUS * _scale
+	return _stick_base.size.x * 0.5
 
 
 # --- input -----------------------------------------------------------------
@@ -529,7 +589,16 @@ func _pad_owns(index: int) -> bool:
 func _on_pad(pos: Vector2) -> bool:
 	if _hit_stick(pos):
 		return true
-	return _hit(_turbo, pos) or _hit(_ride, pos) or _hit(_pause, pos)
+	if _hit(_turbo, pos) or _hit(_ride, pos) or _hit(_pause, pos):
+		return true
+	# Anywhere inside the right-hand disc belongs to that pad, so a finger
+	# resting between the buttons does not start a camera pinch.
+	var cluster: Control = _pause.get_parent() if _pause != null else null
+	if cluster != null:
+		var local := cluster.get_global_transform_with_canvas().affine_inverse() * pos
+		var r := minf(cluster.size.x, cluster.size.y) * 0.5
+		return local.distance_to(cluster.size * 0.5) <= r
+	return false
 
 
 ## Hit test in the control's own space, so anchors, scaling and any canvas
@@ -549,7 +618,10 @@ func _hit_stick(pos: Vector2) -> bool:
 	var box := pad_rect()
 	if input_mode == "dpad":
 		return box.has_point(pos)
-	return pos.distance_to(stick_centre()) <= stick_radius() + 40.0 * _scale
+	# A generous rim makes the stick forgiving, but it stays a circle: a thumb
+	# in the corner of the square is not on the stick and must fall through to
+	# the camera (pinch/zoom) instead of being swallowed.
+	return pos.distance_to(stick_centre()) <= stick_radius() + 24.0 * _scale
 
 
 ## The pad's square, in canvas space.
@@ -739,11 +811,14 @@ func _draw_stick_base() -> void:
 	var c := _stick_base.size * 0.5
 	var r := stick_radius()
 	_stick_base.draw_circle(c, r, Color(0.12, 0.10, 0.16, 0.34))
-	_stick_base.draw_arc(c, r, 0.0, TAU, 48, Color(1, 1, 1, 0.55), 12.0 * _scale, true)
+	_stick_base.draw_arc(c, r, 0.0, TAU, 48, Color(1, 1, 1, 0.55), 6.0 * _scale, true)
+	# Cardinal ticks just inside the rim: they mark the four directions without
+	# reading as four separate buttons, which is what made the D-pad look like
+	# a cross rather than a joystick.
 	for i in 4:
 		var a := TAU * float(i) / 4.0 - PI * 0.5
 		var dir := Vector2(cos(a), sin(a))
-		_stick_base.draw_line(c + dir * (r - 34.0 * _scale), c + dir * (r - 10.0 * _scale), Color(1, 1, 1, 0.55), 6.0 * _scale)
+		_stick_base.draw_line(c + dir * (r - 26.0 * _scale), c + dir * (r - 9.0 * _scale), Color(1, 1, 1, 0.42), 4.0 * _scale)
 
 
 ## Four arrow cells in a ring, lit while held. Drawn from the same square the
@@ -769,6 +844,15 @@ func _draw_dpad(b: Control) -> void:
 		var side := Vector2(-dir.y, dir.x) * a * 0.9
 		b.draw_colored_polygon(PackedVector2Array([tip, back + side, back - side]),
 				UITheme.INK)
+
+
+## The right-hand disc. Drawn at the box's inscribed radius so the visible rim
+## is exactly the region the buttons are laid out inside.
+func _draw_cluster(b: Control) -> void:
+	var c := b.size * 0.5
+	var r := minf(b.size.x, b.size.y) * 0.5
+	b.draw_circle(c, r, Color(0.12, 0.10, 0.16, 0.20))
+	b.draw_arc(c, r, 0.0, TAU, 56, Color(1, 1, 1, 0.32), 4.0 * _scale, true)
 
 
 func _draw_knob() -> void:
