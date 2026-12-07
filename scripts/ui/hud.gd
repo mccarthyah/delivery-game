@@ -15,6 +15,10 @@ var map: Control
 var hints: Label
 var _theme: Theme
 var _fade := 1.0
+var _left: VBoxContainer
+var _right: VBoxContainer
+var _unit := 1.0
+var _header_bg: ColorRect
 
 const HINTS_DESKTOP := "WASD move   ·   Shift turbo   ·   Tab change ride   ·   wheel zoom   ·   Esc pause"
 const HINTS_TOUCH := "D-pad to drive   ·   TURBO holds a boost   ·   Ride switches wheels"
@@ -35,9 +39,14 @@ func _ready() -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.theme = _theme
 	add_child(root)
+	_header_bg = ColorRect.new()
+	_header_bg.color = Color(UITheme.PAPER, 0.92)
+	_header_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_header_bg)
 
 	# Money, top left.
 	var tl := VBoxContainer.new()
+	_left = tl
 	tl.position = Vector2(28, 22)
 	tl.add_theme_constant_override("separation", 0)
 	root.add_child(tl)
@@ -50,6 +59,7 @@ func _ready() -> void:
 
 	# Ride, top right.
 	var tr := VBoxContainer.new()
+	_right = tr
 	tr.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	tr.position = Vector2(-320, 22)
 	tr.custom_minimum_size = Vector2(292, 0)
@@ -106,6 +116,8 @@ func _ready() -> void:
 	toasts.custom_minimum_size = Vector2(600, 0)
 	toasts.add_theme_constant_override("separation", 8)
 	root.add_child(toasts)
+	get_viewport().size_changed.connect(_layout_readable_hud)
+	_layout_readable_hud()
 
 
 func _label(text: String, size: int, colour: Color) -> Label:
@@ -149,6 +161,7 @@ func set_pad_footprint(height: float) -> void:
 func set_touch_mode(on: bool) -> void:
 	_touch_mode = on
 	hints.text = HINTS_TOUCH if on else HINTS_DESKTOP
+	hints.visible = not on and get_viewport().get_visible_rect().size.x > get_viewport().get_visible_rect().size.y
 	_layout_bottom_text(on)
 	_place_map(on)
 
@@ -160,13 +173,17 @@ func is_touch_mode() -> bool:
 ## Bottom text sits above the pads when they are on. The pad footprint is
 ## PAD_ROW (204px) + 26px margin, so 250px of clearance covers it.
 func _layout_bottom_text(touch: bool) -> void:
-	var lift := (pad_height + 46.0) if touch else 30.0
-	var width := 680.0 if touch else 840.0
+	var lift := (pad_height + 36.0 * _unit) if touch else 24.0 * _unit
+	var width := (680.0 if touch else 840.0) * _unit
 	# Never let the bottom line span the whole screen on a narrow window.
 	var vis := get_viewport().get_visible_rect().size
-	width = minf(width, maxf(vis.x - 80.0, 320.0))
-	_anchor_bottom_centre(hints, width, lift, 19.0)
-	_anchor_bottom_centre(dest_label, width, lift + 26.0, 28.0)
+	width = minf(width, maxf(vis.x - 40.0 * _unit, 320.0))
+	_anchor_bottom_centre(hints, width, lift, 19.0 * _unit)
+	_anchor_bottom_centre(dest_label, width, lift + 26.0 * _unit, 32.0 * _unit)
+	if vis.x < vis.y:
+		dest_label.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		dest_label.position = Vector2(20, 180 if clock_box.visible else 110) * _unit
+		dest_label.size = Vector2(vis.x - 40 * _unit, 60 * _unit)
 
 
 func _anchor_bottom_centre(c: Control, width: float, lift: float, height: float) -> void:
@@ -182,22 +199,26 @@ func _anchor_bottom_centre(c: Control, width: float, lift: float, height: float)
 
 ## The pads own the bottom-right corner; the map moves up out of their way.
 func _place_map(touch: bool) -> void:
-	var margin := 28.0
-	var top := -MAP_SIZE - margin
+	var margin := 20.0 * _unit
+	var map_size := minf(156.0 * _unit, get_viewport().get_visible_rect().size.x * 0.28)
+	map.custom_minimum_size = Vector2.ONE * map_size
+	map.size = Vector2.ONE * map_size
+	var top := -map_size - margin
 	if touch:
-		top = -MAP_SIZE - margin - pad_height - 26.0
+		top = -map_size - margin - pad_height - 26.0 * _unit
 	map.anchor_left = 1.0
 	map.anchor_right = 1.0
 	map.anchor_top = 1.0
 	map.anchor_bottom = 1.0
-	map.offset_left = -MAP_SIZE - margin
+	map.offset_left = -map_size - margin
 	map.offset_right = -margin
 	map.offset_top = top
-	map.offset_bottom = top + MAP_SIZE
+	map.offset_bottom = top + map_size
 
 
 func show_clock(on: bool) -> void:
 	clock_box.visible = on
+	_layout_readable_hud()
 
 
 func set_clock(text: String, fraction: float) -> void:
@@ -224,6 +245,7 @@ func toast(text: String, colour: Color = UITheme.INK) -> void:
 	var l := _label(text, 22, colour)
 	l.add_theme_font_override("font", UITheme.BOLD_FONT)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	panel.add_child(l)
 	panel.modulate.a = 0.0
 	toasts.add_child(panel)
@@ -258,7 +280,8 @@ func _draw_minimap(node: Control) -> void:
 		return
 	var w := node.size.x
 	var h := node.size.y
-	var sc := w / MAP_SPAN
+	var span := maxf(_map_city.bounds().size.x, _map_city.bounds().size.y) * 1.15
+	var sc := w / span
 	var eye := Vector2(_map_player.global_position.x, _map_player.global_position.z)
 	# Paper card.
 	node.draw_rect(Rect2(0, 0, w, h), UITheme.PAPER, true)
@@ -303,3 +326,36 @@ static func _commas(n: int) -> String:
 		out = "," + s.substr(s.length() - 3) + out
 		s = s.substr(0, s.length() - 3)
 	return s + out
+
+
+func _layout_readable_hud() -> void:
+	var canvas := get_viewport().get_visible_rect().size
+	var window := DisplayServer.window_get_size()
+	var physical_width := maxf(1.0, float(window.x))
+	_unit = 1.0 if DisplayServer.get_name() == "headless" else canvas.x / physical_width * clampf(physical_width / 1000.0, 0.85, 1.15)
+	_header_bg.size = Vector2(canvas.x, (250.0 if clock_box.visible else 180.0) * _unit if canvas.x < canvas.y else 104.0 * _unit)
+	_left.scale = Vector2.ONE * _unit
+	_left.position = Vector2(20, 18) * _unit
+	_right.scale = Vector2.ONE * _unit
+	_right.position = Vector2(canvas.x - 312 * _unit, 18 * _unit)
+	clock_box.scale = Vector2.ONE * _unit
+	clock_box.position = Vector2(canvas.x * 0.5 - 120 * _unit, (95.0 if canvas.x < canvas.y else 18.0) * _unit)
+	dest_label.add_theme_font_size_override("font_size", int(22 * _unit))
+	hints.add_theme_font_size_override("font_size", int(15 * _unit))
+	dest_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	# An opaque text backing stays legible over the moving streets.
+	dest_label.add_theme_color_override("font_shadow_color", UITheme.PAPER)
+	dest_label.add_theme_constant_override("shadow_outline_size", 6)
+	hints.visible = not _touch_mode and canvas.x > canvas.y
+	toasts.scale = Vector2.ONE * _unit
+	var toast_width := minf(600.0, canvas.x / _unit - 40)
+	toasts.custom_minimum_size.x = toast_width
+	toasts.size.x = toast_width
+	# Toasts sit in the header, not below it. At 200 the first line landed 5 CSS
+	# px past the 180-tall header on a phone, so a toast floated over the game
+	# view and read as a second objective line.
+	var header_h := 104.0 if canvas.x >= canvas.y else (250.0 if clock_box.visible else 180.0)
+	var toast_y := (header_h - 44.0) if canvas.x < canvas.y else (header_h - 30.0)
+	toasts.position = Vector2(canvas.x * 0.5 - toast_width * _unit * 0.5, toast_y * _unit)
+	_layout_bottom_text(_touch_mode)
+	_place_map(_touch_mode)

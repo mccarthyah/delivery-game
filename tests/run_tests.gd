@@ -10,6 +10,8 @@ extends SceneTree
 var failures := 0
 var _saved_settings: Dictionary = {}
 var checks := 0
+var _saved_progress := {}
+var _original_save_path := ""
 
 
 func _check(ok: bool, label: String) -> void:
@@ -27,10 +29,16 @@ func _init() -> void:
 	var gs0 = root.get_node_or_null("GameState")
 	if gs0 != null:
 		_saved_settings = gs0.settings.duplicate(true)
+		for key in ["money", "best_total", "best_day", "last_run", "deliveries_made", "tiers_unlocked", "transport_tier"]:
+			var value: Variant = gs0.get(key)
+			_saved_progress[key] = value.duplicate(true) if value is Array or value is Dictionary else value
+		_original_save_path = gs0.save_path
+		gs0.save_path = "user://delivery_test_only.save"
 	await _test_progression()
 	await _test_city()
 	await _test_ground()
 	await _test_game_scene()
+	await _test_regressions()
 	await _test_menus()
 	await _test_touch_controls()
 	_restore_state()
@@ -245,11 +253,77 @@ func _test_game_scene() -> void:
 	game._on_silhouette_state(0)
 	var cleared := true
 	for m in player.meshes:
-		if m.material_overlay != null:
+		if m.material_overlay is StandardMaterial3D and (m.material_overlay as StandardMaterial3D).no_depth_test:
 			cleared = false
 	_check(cleared, "courier returns to full colour in the open")
 	game.queue_free()
 	await process_frame
+
+
+func _test_regressions() -> void:
+	print("-- regression coverage")
+	var gs = root.get_node("GameState")
+	var previous_level: int = gs.settings.city_level
+	var widths: Array[float] = []
+	for level in 3:
+		gs.settings.city_level = level
+		var game = load("res://scenes/game.tscn").instantiate()
+		root.add_child(game)
+		await process_frame
+		var city = game.city
+		widths.append(city.bounds().size.x)
+		var playfield = city.get_node("Playfield")
+		_check(absf(playfield.mesh.size.x - (city.bounds().size.x - 3)) < 0.1,
+			"city size %d builds geometry from selected bounds" % level)
+		var routes := {}
+		for job in 20:
+			city.next_route()
+			routes[str(city.pickup_spot) + str(city.dropoff_spot)] = true
+			_check(city.bounds().has_point(city.pickup_spot) and city.bounds().has_point(city.dropoff_spot)
+				and city.pickup_spot.distance_to(city.dropoff_spot) >= City.CELL,
+				"city %d job %d has separated in-bounds stops" % [level, job])
+		_check(routes.size() > 5, "city %d generates varied routes" % level)
+		var traffic_ok := true
+		for car in game.traffic.cars:
+			var node: Node3D = car["node"]
+			traffic_ok = traffic_ok and node is AnimatableBody3D and city.bounds().has_point(Vector2(node.position.x, node.position.z))
+		_check(traffic_ok, "city %d traffic has physical bodies inside the grid" % level)
+		for step in 300:
+			game.traffic._physics_process(0.1)
+			for car in game.traffic.cars:
+				var at: Vector3 = car["node"].position
+				traffic_ok = traffic_ok and city.bounds().has_point(Vector2(at.x, at.z)) and at.distance_to(city.street_point(at)) < 1.5
+		_check(traffic_ok, "city %d traffic stays on roads through repeated turns" % level)
+		var car_node: Node3D = game.traffic.cars[0]["node"]
+		game._toggle_pause()
+		var before: Vector3 = car_node.position
+		await physics_frame
+		await physics_frame
+		_check(car_node.position.is_equal_approx(before), "traffic pauses with the courier")
+		game._toggle_pause()
+		gs.settings.day_minutes = 10
+		game.clock_running = true
+		game._physics_process(60.0)
+		_check(absf(game.clock_seconds - (game.CLOCK_TOTAL - 1440)) < 0.1,
+			"ten-minute shift advances twenty-four game minutes per real minute")
+		game.player.apply_tier(gs.Tier.DRONE)
+		_check(game.player.collision_mask == 4 and game.player.body_centre_height() > 4,
+			"drone flies above buildings and traffic while respecting the boundary")
+		game.queue_free()
+		await process_frame
+	_check(widths[0] < widths[1] and widths[1] < widths[2], "Compact, Downtown and Sprawl build different city sizes")
+	gs.settings.city_level = previous_level
+	gs.reset_progress()
+	gs.record_delivery()
+	gs.add_money(34)
+	gs.deliveries_made = 0
+	gs.load_game()
+	_check(gs.deliveries_made == 1, "delivery count persists with the payout")
+	gs.record_run(123, 3)
+	_check(gs.last_run.earnings == 123 and gs.last_run.deliveries == 3 and gs.best_day == 123,
+		"shift summary records earnings and deliveries independently of the wallet")
+	gs.record_run(40, 1)
+	_check(gs.best_day == 123, "best shift survives a lower earning run")
 
 
 # --- menus -------------------------------------------------------------------
@@ -294,6 +368,15 @@ func _test_touch_controls() -> void:
 	var touch = game.get_node_or_null("TouchControls")
 	_check(touch != null, "touch controls appear when enabled")
 	_check(game.hud.hints.text.contains("D-pad"), "hud switches to touch hints")
+	# A toast must land inside the header. At the old offset the first line fell
+	# just past the header on a phone and floated over the game view, reading as
+	# a duplicate objective.
+	var hb: Control = game.hud.get("_header_bg")
+	var ts: Control = game.hud.get("toasts")
+	if hb != null and ts != null:
+		_check(ts.get_global_rect().end.y <= hb.get_global_rect().end.y + 2.0,
+				"toasts stay inside the header (%.0f vs %.0f)" % [
+					ts.get_global_rect().end.y, hb.get_global_rect().end.y])
 	_check(touch.get_node("Root/Stick") != null, "the left pad is built")
 	_check(touch.get_node("Root/Cluster/Turbo") != null, "turbo button is built")
 	_check(touch.get_node("Root/Cluster/Ride") != null, "ride button is built")
@@ -679,8 +762,9 @@ func _test_touch_controls() -> void:
 ## tests never leaves a machine in a test-flavoured state.
 func _restore_state() -> void:
 	var gs = root.get_node("GameState")
-	gs.reset_progress()
-	for key in _saved_settings:
-		gs.settings[key] = _saved_settings[key]
-	gs.save_game()
-	print("-- restored saved settings (%d keys)" % _saved_settings.size())
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(gs.save_path))
+	for key in _saved_progress:
+		gs.set(key, _saved_progress[key])
+	gs.settings = _saved_settings.duplicate(true)
+	gs.save_path = _original_save_path
+	print("-- restored player state without writing the player save")

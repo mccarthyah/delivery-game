@@ -49,7 +49,7 @@ var bounds := Rect2()  ## optional XZ clamp for the camera focus
 ## Building records: mesh, footprint centre + size, and a shared silhouette material.
 var _buildings: Array[Dictionary] = []
 var _lifted := {}
-var _fade: Dictionary = {}   # mesh -> current alpha target progress
+var _fade: Dictionary = {}   # mesh -> fading overlay material
 
 
 func _ready() -> void:
@@ -223,16 +223,16 @@ func _refresh_silhouettes() -> void:
 	for b in _buildings:
 		var mesh: MeshInstance3D = b["mesh"]
 		if active.has(mesh):
-			if not _lifted.has(mesh):
-				_lifted[mesh] = 1.0 if instant_silhouette else 0.0
+			if not _lifted.has(mesh) or float(_lifted[mesh]) < 0.0:
+				_lifted[mesh] = 1.0
 				var sil: StandardMaterial3D = active[mesh]
 				var ghost: Color = sil.albedo_color
 				sil.albedo_color = Color(ghost, GHOST_ALPHA if instant_silhouette else 0.0)
-				mesh.set_surface_override_material(0, sil)
-				_fade[mesh] = sil.albedo_color.a
+				mesh.material_overlay = sil
+				_fade[mesh] = sil
 		elif _lifted.has(mesh):
 			if instant_silhouette:
-				mesh.set_surface_override_material(0, null)
+				mesh.material_overlay = null
 				_lifted.erase(mesh)
 				_fade.erase(mesh)
 			else:
@@ -252,9 +252,9 @@ func _animate_lifted(delta: float) -> void:
 			_fade.erase(rec)
 			continue
 		var sil: StandardMaterial3D = _fade[rec]
-		var target_alpha := 1.0 if _lifted.has(mesh) else 0.0
+		var target_alpha := GHOST_ALPHA if float(_lifted.get(mesh, -1.0)) > 0.0 else 0.0
 		sil.albedo_color.a = move_toward(sil.albedo_color.a, target_alpha, delta / fade_time)
 		if sil.albedo_color.a <= 0.01:
-			mesh.set_surface_override_material(0, null)
+			mesh.material_overlay = null
 			_lifted.erase(mesh)
 			_fade.erase(rec)

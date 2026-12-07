@@ -40,10 +40,19 @@ static func make_theme() -> Theme:
 	t.set_color("font_pressed_color", "Button", INK)
 	t.set_color("font_focus_color", "Button", INK)
 	t.set_color("font_disabled_color", "Button", FADED)
-	t.set_font_size("font_size", "Button", 24)
+	t.set_font_size("font_size", "Button", 23)
+	for type in ["CheckButton", "OptionButton"]:
+		t.set_font_size("font_size", type, 20)
+		t.set_color("font_color", type, INK)
 
 	t.set_stylebox("panel", "Panel", _box(PAPER, INK, 2, 9))
-	t.set_stylebox("panel", "PanelContainer", _box(PAPER, INK, 2, 9))
+	var panel := _box(PAPER, PAPER_DARK, 1, 18)
+	panel.shadow_color = Color(0.03, 0.08, 0.09, 0.28)
+	panel.shadow_size = 16
+	panel.shadow_offset = Vector2(0, 8)
+	panel.content_margin_top = 24
+	panel.content_margin_bottom = 24
+	t.set_stylebox("panel", "PanelContainer", panel)
 	t.set_color("font_color", "Label", INK)
 
 	var slider := StyleBoxFlat.new()

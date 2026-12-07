@@ -1,103 +1,86 @@
 class_name Traffic
 extends Node3D
-## Light road traffic: a handful of cars that drive street lines, turn at
-## intersections, and slow for whoever's ahead. They're obstacles, not
-## hazards — bumps cost momentum, not lives.
-
-const CELL := 12.0
+## Road-aligned, collidable traffic. The city owns all grid coordinates.
 
 var city: City
 var cars: Array[Dictionary] = []
 var rng := RandomNumberGenerator.new()
 
-
 func setup(p_city: City, count := 10) -> void:
 	city = p_city
 	rng.seed = 4021
-	var streets_x: Array[float] = []
-	var streets_z: Array[float] = []
-	for i in p_city.north_south_roads:
-		streets_z.append(-CELL * float(i))
-	for i in p_city.east_west_roads:
-		streets_x.append(-CELL * float(i))
 	for i in count:
-		_spawn(streets_x, streets_z)
+		_spawn()
 
+func _point(cell: Vector2i) -> Vector3:
+	var half := city.bounds_half()
+	return Vector3(-half.x + City.CELL * cell.x, 0, -half.y + City.CELL * cell.y)
 
-func _spawn(xs: Array[float], zs: Array[float]) -> void:
-	var node := Node3D.new()
-	var body := MeshInstance3D.new()
-	var box := BoxMesh.new()
-	box.size = Vector3(1.25, 0.75, 2.35)
-	body.mesh = box
-	var m := StandardMaterial3D.new()
-	m.albedo_color = [
-		Color("c9554a"), Color("e0c065"), Color("5f8fbf"),
-		Color("d8d8d0"), Color("7a6f9e"), Color("6fa080"),
-	][rng.randi_range(0, 5)]
-	m.roughness = 0.5
-	body.material_override = m
-	body.position.y = 0.55
-	node.add_child(body)
-	var cab := MeshInstance3D.new()
-	var cb := BoxMesh.new()
-	cb.size = Vector3(1.1, 0.5, 1.1)
-	cab.mesh = cb
-	var cm := StandardMaterial3D.new()
-	cm.albedo_color = Color("2c3340")
-	cab.material_override = cm
-	cab.position = Vector3(0, 1.05, -0.1)
-	node.add_child(cab)
+func _next(cell: Vector2i, previous: Vector2i) -> Vector2i:
+	var options: Array[Vector2i] = []
+	for direction in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+		var candidate: Vector2i = cell + direction
+		if candidate.x >= 1 and candidate.x < city.north_south_roads - 1 and candidate.y >= 1 and candidate.y < city.east_west_roads - 1:
+			if candidate != previous:
+				options.append(candidate)
+	return options[rng.randi_range(0, options.size() - 1)] if not options.is_empty() else previous
+
+func _spawn() -> void:
+	var node := AnimatableBody3D.new()
+	node.sync_to_physics = false
+	node.collision_layer = 1
+	node.collision_mask = 0
+	var shape := CollisionShape3D.new()
+	var hitbox := BoxShape3D.new()
+	hitbox.size = Vector3(1.3, 1.4, 2.5)
+	shape.shape = hitbox
+	shape.position.y = 0.7
+	node.add_child(shape)
+	var colour: Color = [Color("d5664e"), Color("e7b957"), Color("458dba"), Color("efe8d7"), Color("8d7aaa"), Color("589b85")][rng.randi_range(0, 5)]
+	_part(node, Vector3(1.3, 0.6, 2.5), Vector3(0, 0.55, 0), colour)
+	_part(node, Vector3(1.1, 0.55, 1.25), Vector3(0, 1.05, -0.15), Color("28465b"))
+	_part(node, Vector3(1.16, 0.12, 1.28), Vector3(0, 1.35, -0.15), colour.lightened(0.1))
+	for x in [-0.45, 0.45]:
+		_part(node, Vector3(0.25, 0.18, 0.06), Vector3(x, 0.6, 1.28), Color("fff0b0"))
+		_part(node, Vector3(0.22, 0.14, 0.06), Vector3(x, 0.6, -1.28), Color("e44e4a"))
 	add_child(node)
+	var cell := Vector2i(rng.randi_range(1, city.north_south_roads - 2), rng.randi_range(1, city.east_west_roads - 2))
+	var dest := _next(cell, Vector2i(-1, -1))
+	var direction := (_point(dest) - _point(cell)).normalized()
+	node.position = _point(cell) + direction.cross(Vector3.UP) * -1.15
+	node.rotation.y = atan2(direction.x, direction.z)
+	cars.append({"node": node, "from": cell, "to": dest, "speed": rng.randf_range(5.5, 8.5)})
 
-	# xs are X positions of north-south streets; zs are Z positions of
-	# east-west streets. Pick the right array for each axis.
-	var horizontal := rng.randf() < 0.5
-	var pos := Vector3.ZERO
-	if horizontal:
-		pos = Vector3(xs[rng.randi_range(0, xs.size() - 1)], 0, zs[rng.randi_range(0, zs.size() - 1)])
-	else:
-		pos = Vector3(xs[rng.randi_range(0, xs.size() - 1)], 0, zs[rng.randi_range(0, zs.size() - 1)])
-	# Lane offset to the right of travel.
-	var dir := Vector3.RIGHT if horizontal else Vector3.FORWARD
-	pos += dir.cross(Vector3.UP) * -1.4
-	node.position = pos
-	cars.append({
-		"node": node,
-		"dir": dir,
-		"speed": rng.randf_range(8.0, 12.0),
-		"cur": 0.0,
-		"turn_in": rng.randf_range(14.0, 40.0),
-		"turned": false,
-	})
-
+func _part(parent: Node3D, dimensions: Vector3, at: Vector3, colour: Color) -> void:
+	var mesh := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = dimensions
+	mesh.mesh = box
+	mesh.material_override = Palette.mat(colour, 0.65)
+	mesh.position = at
+	parent.add_child(mesh)
 
 func _physics_process(delta: float) -> void:
-	var player := get_tree().get_first_node_in_group("player")
-	for c in cars:
-		var node: Node3D = c["node"]
-		var dir: Vector3 = c["dir"]
-		var speed: float = c["speed"]
-		# Slow near the player to avoid silly bulldozing.
-		var cur_speed := speed
-		if player != null:
-			var to_p: Vector3 = player.global_position - node.global_position
-			if to_p.length() < 4.0:
-				cur_speed = speed * clampf(to_p.length() / 4.0, 0.0, 1.0)
-		node.position += dir * cur_speed * delta
-
-		c["turn_in"] = float(c["turn_in"]) - delta
-		# Turn once past a crossing.
-		var at_cross := absf(fmod(node.position.x, CELL)) < 0.6 and absf(fmod(node.position.z, CELL)) < 0.6
-		if float(c["turn_in"]) <= 0.0 and at_cross:
-			var snapped := Vector3(roundf(node.position.x / CELL) * CELL, 0, roundf(node.position.z / CELL) * CELL)
-			if rng.randf() < 0.45:
-				dir = dir.cross(Vector3.UP) * (1.0 if rng.randf() < 0.5 else -1.0)
-			node.position = snapped
-			node.position += dir.cross(Vector3.UP) * -1.4
-			c["dir"] = dir
-			c["turn_in"] = rng.randf_range(14.0, 40.0)
-		# Keep within the grid; turn around at the edge.
-		if absf(node.position.x) > 60.0 or absf(node.position.z) > 60.0:
-			c["dir"] = -dir
-		node.rotation.y = atan2(c["dir"].x, c["dir"].z)
+	var player := get_tree().get_first_node_in_group("player") as Node3D
+	for car in cars:
+		var node: Node3D = car["node"]
+		var direction := (_point(car["to"]) - _point(car["from"])).normalized()
+		var goal := _point(car["to"]) + direction.cross(Vector3.UP) * -1.15
+		var speed: float = car["speed"]
+		var ahead := (goal - node.position).normalized()
+		if player != null and player.get("tier") != 3:
+			var offset := player.global_position - node.global_position
+			if offset.length() < 4.0 and offset.dot(ahead) > 0:
+				speed *= clampf((offset.length() - 1.7) / 2.3, 0.0, 1.0)
+		for other in cars:
+			if other["node"] == node:
+				continue
+			var offset: Vector3 = other["node"].position - node.position
+			if offset.length() < 3.3 and offset.dot(ahead) > 0.5 and absf(offset.cross(ahead).y) < 1.0:
+				speed *= 0.3
+		node.position = node.position.move_toward(goal, speed * delta)
+		node.rotation.y = lerp_angle(node.rotation.y, atan2(ahead.x, ahead.z), minf(1.0, delta * 8.0))
+		if node.position.distance_to(goal) < 0.05:
+			var previous: Vector2i = car["from"]
+			car["from"] = car["to"]
+			car["to"] = _next(car["from"], previous)

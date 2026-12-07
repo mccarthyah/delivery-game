@@ -73,15 +73,17 @@ func apply_tier(new_tier: int) -> void:
 	speed = float(d["speed"])
 	collision_radius = float(d["radius"])
 	height = float(d["height"])
+	# Drones fly over buildings; boundary and traffic use separate layers.
+	collision_mask = 4 if tier == 3 else 7
 	if tier == 4:
-		_box.size = Vector3(2.4, 2.4, 4.6)
+		_box.size = Vector3(2.4, 3.0, 7.8)
 		_shape.shape = _box
 		_shape.rotation = Vector3.ZERO
 	else:
 		_capsule.radius = collision_radius
 		_capsule.height = height
 		_shape.shape = _capsule
-		_shape.rotation = Vector3(PI * 0.5, 0.0, 0.0)
+		_shape.rotation = Vector3.ZERO
 	_shape.position = Vector3(0, height * 0.5 + 0.05, 0)
 	_build_model()
 	_silhouette = false
@@ -133,13 +135,15 @@ func _physics_process(delta: float) -> void:
 		else:
 			facing = facing.lerp(f, clampf(delta * 11.0, 0.0, 1.0)).normalized()
 		visual.rotation.y = atan2(facing.x, facing.z)
+		if tier == 4:
+			_shape.rotation.y = visual.rotation.y
 
 	_anim += delta * (1.5 + planar.length() * 0.15)
 	var bob := 0.0
 	if tier <= 1 and planar.length() > 1.0:
 		bob = absf(sin(_anim * 6.0)) * 0.1
 	elif tier == 3:
-		bob = 0.9 + sin(_anim * 3.2) * 0.18
+		bob = 5.0 + sin(_anim * 3.2) * 0.18
 	visual.position.y = bob
 
 	if bool(TIERS[tier]["engine"]):
@@ -157,7 +161,7 @@ func _physics_process(delta: float) -> void:
 ## Height of the middle of the drawn body, so a follow camera can frame the
 ## figure rather than the ground it stands on.
 func body_centre_height() -> float:
-	return height * 0.55
+	return 5.0 if tier == 3 else height * 0.55
 
 
 func speed_ratio() -> float:
@@ -175,7 +179,7 @@ func set_silhouette(hidden: bool) -> void:
 	if hidden == _silhouette:
 		return
 	_silhouette = hidden
-	var overlay: Material = _ink_overlay() if hidden else null
+	var overlay: Material = _ink_overlay() if hidden else _outline_material()
 	for m in meshes:
 		if is_instance_valid(m):
 			m.material_overlay = overlay
@@ -218,7 +222,7 @@ func _ink_overlay() -> StandardMaterial3D:
 
 func _mat(colour: Color) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
-	m.albedo_color = colour
+	m.albedo_color = colour.srgb_to_linear()
 	m.roughness = 0.62
 	m.metallic = 0.05
 	return m
@@ -274,22 +278,32 @@ func _build_model() -> void:
 			_add(Vector3(0.18, 0.55, 0.18), Vector3(0.14, 0.3, 0), Color("3a3a44"))
 			_add(Vector3(0.34, 0.4, 0.22), Vector3(0, 1.15, -0.3), accent)
 		1:
-			_add(Vector3(0.5, 0.62, 0.16), Vector3(-0.5, 0.55, 0.1), Color("2b2b33"))
-			_add(Vector3(0.5, 0.62, 0.16), Vector3(0.5, 0.55, 0.1), Color("2b2b33"))
-			_add(Vector3(1.0, 0.16, 0.12), Vector3(0, 0.7, 0.1), Color("2b2b33"))
-			_add(Vector3(0.5, 0.95, 0.36), Vector3(0, 1.25, 0), coat)
-			_add(Vector3(0.42, 0.42, 0.4), Vector3(0, 1.9, 0.02), skin)
-			_add(Vector3(0.16, 0.55, 0.16), Vector3(-0.36, 1.25, 0.16), coat)
-			_add(Vector3(0.16, 0.55, 0.16), Vector3(0.36, 1.25, 0.16), coat)
-			_add(Vector3(0.7, 0.42, 0.5), Vector3(0, 1.0, -0.36), accent)
+			# Real wheel silhouettes and a triangulated frame, along the road axis.
+			for z in [-0.72, 0.72]:
+				_wheel(Vector3(0, 0.5, z), 0.48)
+			_beam(Vector3(0, 0.5, -0.72), Vector3(0, 0.58, 0), 0.08, UITheme.TEAL)
+			_beam(Vector3(0, 0.58, 0), Vector3(0, 1.03, -0.25), 0.08, UITheme.TEAL)
+			_beam(Vector3(0, 1.03, -0.25), Vector3(0, 0.5, -0.72), 0.08, UITheme.TEAL)
+			_beam(Vector3(0, 1.03, -0.25), Vector3(0, 1.1, 0.49), 0.08, UITheme.TEAL)
+			_beam(Vector3(0, 0.58, 0), Vector3(0, 1.1, 0.49), 0.08, UITheme.TEAL)
+			_beam(Vector3(0, 0.5, 0.72), Vector3(0, 1.25, 0.45), 0.07, Color("c4d5d3"))
+			_add(Vector3(0.75, 0.09, 0.1), Vector3(0, 1.26, 0.45), Color("263944"))
+			_add(Vector3(0.35, 0.1, 0.3), Vector3(0, 1.07, -0.28), Color("263944"))
+			_add(Vector3(0.46, 0.65, 0.3), Vector3(0, 1.5, -0.06), coat)
+			_add(Vector3(0.4, 0.4, 0.38), Vector3(0, 2.02, 0.06), skin)
+			_add(Vector3(0.46, 0.16, 0.44), Vector3(0, 2.23, 0.06), UITheme.GOLD)
+			for x in [-0.25, 0.25]:
+				_beam(Vector3(x, 1.72, 0), Vector3(x, 1.28, 0.45), 0.12, coat)
+				_beam(Vector3(x * 0.6, 1.28, -0.2), Vector3(x * 0.6, 0.62, 0.1), 0.14, Color("273d50"))
+			_add(Vector3(0.53, 0.5, 0.35), Vector3(0, 1.55, -0.4), accent)
 		2:
 			_add(Vector3(1.62, 0.5, 3.0), Vector3(0, 0.5, 0), Color("2f6f9e"))
 			_add(Vector3(1.44, 0.46, 1.5), Vector3(0, 0.95, -0.1), Color("d8e2e8"))
 			_add(Vector3(1.46, 0.16, 1.52), Vector3(0, 1.2, -0.1), Color("2f6f9e"))
-			_add_cyl(0.36, 0.3, Vector3(-0.78, 0.34, 0.95), Color("22222a"))
-			_add_cyl(0.36, 0.3, Vector3(0.78, 0.34, 0.95), Color("22222a"))
-			_add_cyl(0.36, 0.3, Vector3(-0.78, 0.34, -0.95), Color("22222a"))
-			_add_cyl(0.36, 0.3, Vector3(0.78, 0.34, -0.95), Color("22222a"))
+			_wheel(Vector3(-0.78, 0.34, 0.95), 0.36)
+			_wheel(Vector3(0.78, 0.34, 0.95), 0.36)
+			_wheel(Vector3(-0.78, 0.34, -0.95), 0.36)
+			_wheel(Vector3(0.78, 0.34, -0.95), 0.36)
 			_add(Vector3(1.66, 0.2, 0.3), Vector3(0, 0.42, 1.52), Color("e9d48a"))
 			_add(Vector3(1.66, 0.2, 0.3), Vector3(0, 0.42, -1.52), Color("c9554a"))
 		3:
@@ -306,7 +320,19 @@ func _build_model() -> void:
 			_add(Vector3(2.34, 0.9, 5.4), Vector3(0, 2.15, -0.45), Color("f2e6bd"))
 			for z in [-2.6, -0.9, 0.8, 2.2]:
 				for x in [-1.05, 1.05]:
-					_add_cyl(0.42, 0.3, Vector3(x * 1.0, 0.42, z), Color("26262c"))
+					_wheel(Vector3(x * 1.0, 0.42, z), 0.42)
+	if tier == 2:
+		for x in [-0.55, 0.55]:
+			_add(Vector3(0.32, 0.15, 0.08), Vector3(x, 0.65, 1.55), Color("fff0b8"))
+		_add(Vector3(0.4, 0.04, 2.7), Vector3(0, 1.3, -0.1), UITheme.PAPER)
+		_add(Vector3(0.8, 0.12, 0.36), Vector3(0, 1.45, 0), UITheme.GOLD)
+	elif tier == 3:
+		_add(Vector3(0.16, 0.12, 0.14), Vector3(-0.85, 0.15, 0), Color("ed6656"))
+		_add(Vector3(0.16, 0.12, 0.14), Vector3(0.85, 0.15, 0), Color("65d9be"))
+	elif tier == 4:
+		for x in [-1.16, 1.16]:
+			_add(Vector3(0.04, 0.18, 5.3), Vector3(x, 1.7, -0.4), UITheme.PAPER)
+			_add(Vector3(0.04, 0.45, 2.5), Vector3(x, 2.1, -0.4), UITheme.GOLD)
 	# nudge the ink inset to stay readable at this tier's scale
 	for m in meshes:
 		var std := m.material_override as StandardMaterial3D
@@ -314,3 +340,15 @@ func _build_model() -> void:
 			(std.next_pass as StandardMaterial3D).grow_amount = float(TIERS[tier]["inset"])
 	if tier != 3 and visual.get_node_or_null("Rotor"):
 		pass
+
+
+func _wheel(at: Vector3, radius: float) -> void:
+	var tyre := _add_cyl(radius, 0.16, at, Color("26333d"))
+	tyre.rotation.z = PI * 0.5
+	var hub := _add_cyl(radius * 0.6, 0.18, at, Color("bccdca"))
+	hub.rotation.z = PI * 0.5
+
+
+func _beam(start: Vector3, end: Vector3, radius: float, colour: Color) -> void:
+	var beam := _add_cyl(radius, start.distance_to(end), (start + end) * 0.5, colour)
+	beam.quaternion = Quaternion(Vector3.UP, (end - start).normalized())

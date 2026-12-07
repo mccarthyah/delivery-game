@@ -14,7 +14,7 @@ static func ink() -> Color:
 ## Ordinary rough material.
 static func mat(colour: Color, roughness := 0.9) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
-	m.albedo_color = colour
+	m.albedo_color = colour.srgb_to_linear()
 	m.roughness = roughness
 	return m
 

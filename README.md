@@ -9,24 +9,49 @@ takings on your next set of wheels.
 > Or run it locally: `tools/build_web.sh && python3 build/web/serve.py`, then
 > open <http://localhost:8080>.
 
-## What's in this first build
+## Current build
 
-- **Main menu** — a live 3D city diorama, Play / Your Ride / How to Play /
-  Settings, city-size picker (Compact / Downtown / Sprawl) and an optional
-  delivery clock.
-- **2.5D city** — grid streets (originally a simple grid, still is), blocks of
-  buildings at varied heights, parks, low traffic, an orthographic-ish camera
-  that looks down the streets.
-- **Progression** — On Foot → Bicycle → Car → Drone → Semi. The bicycle is
-  included; every delivery pays out, and the car, drone and semi unlock
-  automatically as the money comes in (`Tab` cycles rides you own).
-- **Silhouette behind buildings** — when a building stands between the camera
-  and the courier, the block frosts over to pale paper and the courier flips to
-  a flat ink silhouette on top, so you never lose track of yourself. The
-  camera rig already exposes `instant_silhouette` / `fade_time`, so the
-  *timed* silhouette is a switch away — it is instant for now, per the brief.
-- **HUD** — cash, delivery count, current ride, optional 11:00–15:00 clock,
-  live minimap, objective line and toasts.
+- **Responsive menus** with sharp MSDF text, larger touch targets, stacked portrait
+  layouts, scrolling panels, and desktop layouts that adapt to short screens.
+  Pause and shift summaries use the same accessible sizing.
+- **Detailed low-poly city** with individual window panes, warm shop windows,
+  striped awnings, glazed entrances, rooftop equipment, crosswalks and street lamps.
+- **Five rides**: on foot, bicycle, car, drone and semi. The bicycle has proper
+  wheels and a frame; powered rides have headlights, roof details and livery.
+  Drones fly over buildings and traffic; returning to a ground vehicle lands
+  safely at a street crossing.
+- **Delivery routes** change after each job. Reachable street crossings keep all
+  vehicles useful, and pay reflects distance plus a capped experience bonus.
+- **Three city sizes**: Compact, Downtown and Sprawl are configured before any
+  geometry is generated. Physical traffic follows that same grid and pauses
+  with the courier. Losing application focus pauses gameplay.
+- **Free play or timed shifts**: the 11:00–15:00 working day takes 5, 10 or 15
+  real minutes, selected in Settings. Default is 10 minutes with the clock off.
+- **Progression and statistics**: deliveries pay for automatic vehicle unlocks.
+  Shift earnings, shift deliveries and best shift are tracked separately from
+  the persistent wallet and lifetime delivery count.
+- **Silhouettes and HUD**: buildings frost over when they hide the courier;
+  the courier keeps a readable outline in the open. HUD text and controls adapt
+  to phone screens, including portrait layouts.
+
+## Verification and actual engine screenshots
+
+The functional suite redirects save writes into a test-only file, preserves
+player progression, and checks city sizes, varied routes, payout persistence,
+shift timing, statistics, collision layers, traffic pause and touch input.
+
+To capture and check phone, tablet and desktop layouts with the graphical
+Compatibility renderer:
+
+```bash
+tools/godot --path . --rendering-method gl_compatibility \
+  --script res://tests/capture_layouts.gd
+```
+
+These captures are written to `docs/preview/`: `menu_390x844.png`,
+`menu_320x568.png`, `menu_844x390.png`, `menu_768x1024.png`,
+`menu_1440x900.png`, the portrait modal/pause/summary images, and gameplay
+screenshots. Unlike the older offline previews, these come directly from Godot.
 
 ## Publishing (GitHub Pages)
 
@@ -146,8 +171,8 @@ Look points the pads handle:
 
 - The silhouette effect currently treats *anything in front of the courier* as
   cover, which is the right 2.5D feel and needs no shaders.
-- The city is generated from a seed in `City.generate()`; change the seed for
-  a new layout, or move `pickup_spot` / `dropoff_spot` to re-route the job.
-- Preview images under `docs/preview/` are rendered by
-  `tools/preview/render.js` from scene data exported by Godot; they are
-  documentation, not screenshots from the engine.
+- The city is generated from a seed in `City.generate()`; `City.next_route()`
+  updates both stops and their world markers between jobs.
+- Older `city_overview`, `silhouette`, `transport_tiers` and `touch_controls`
+  images are offline documentation renders. The new layout captures are actual
+  engine screenshots; regenerate them after visual changes.

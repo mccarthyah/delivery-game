@@ -20,8 +20,12 @@ static var _has_audio := true
 
 
 static func init(parent: Node) -> void:
-	if _built:
+	if _built and (not _has_audio or is_instance_valid(_engine_player)):
 		return
+	_players.clear()
+	_next = 0
+	_engine_gain = 0.0
+	_engine_playback = null
 	_built = true
 	_has_audio = DisplayServer.get_name() != "headless"
 	if not _has_audio:
@@ -30,7 +34,8 @@ static func init(parent: Node) -> void:
 		var p := AudioStreamPlayer.new()
 		parent.add_child(p)
 		_players.append(p)
-	_build_all()
+	if _streams.is_empty():
+		_build_all()
 	# Engine hum uses a live generator so the pitch can track speed.
 	_engine_player = AudioStreamPlayer.new()
 	var gen := AudioStreamGenerator.new()
@@ -60,7 +65,7 @@ static func play(id: String, volume_db := 0.0, pitch := 1.0) -> void:
 
 ## gain_db of -40 or lower fades the engine out.
 static func set_engine(active: bool, speed_hz: float, gain_db: float) -> void:
-	if _engine_player == null:
+	if not is_instance_valid(_engine_player):
 		return
 	_engine_target_hz = maxf(24.0, speed_hz)
 	var target := 0.0 if (not active or not enabled()) else db_to_linear(clampf(gain_db, -40.0, 0.0))
@@ -70,7 +75,7 @@ static func set_engine(active: bool, speed_hz: float, gain_db: float) -> void:
 
 ## Feeds the generator; call once per frame from the gameplay scene.
 static func update_engine(delta: float) -> void:
-	if _engine_playback == null:
+	if not is_instance_valid(_engine_player) or _engine_playback == null:
 		return
 	var frames := _engine_playback.get_frames_available()
 	if frames <= 0:

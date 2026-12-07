@@ -14,6 +14,14 @@ var play_button: Button
 var overlay: Control
 var modal: Control
 var _diode_t := 0.0
+var content: BoxContainer
+var title_box: VBoxContainer
+var title: Label
+var title2: Label
+var subtitle: Label
+var main_scroll: ScrollContainer
+var modal_scroll: ScrollContainer
+var portrait := false
 
 
 func _ready() -> void:
@@ -26,7 +34,7 @@ func _ready() -> void:
 	tween.tween_method(func(t: float):
 		if diorama != null:
 			var cam: Camera3D = diorama.get_node("Camera3D")
-			cam.position = Vector3(cos(t * 0.25) * 9.0, 13.0, sin(t * 0.25) * 9.0 + 18.0)
+			cam.position = Vector3(cos(t * 0.15) * 65.0, 70.0, sin(t * 0.15) * 35.0 + 80.0)
 			cam.look_at(Vector3(0, 2, 0), Vector3.UP)
 	, 0.0, 20.0, 18.0).set_trans(Tween.TRANS_SINE)
 
@@ -86,7 +94,9 @@ func _build_stage() -> void:
 
 	var cam := Camera3D.new()
 	cam.name = "Camera3D"
-	cam.position = Vector3(9.0, 13.0, 18.0)
+	cam.position = Vector3(65.0, 70.0, 80.0)
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.size = 100.0
 	cam.fov = 46.0
 	cam.current = true
 	diorama.add_child(cam)
@@ -97,6 +107,8 @@ func _build_stage() -> void:
 	city.dropoff_spot = Vector2(24, -12)
 	diorama.add_child(city)
 	city.generate(7)
+	city.get_node("PickupMarker").hide()
+	city.get_node("DropoffMarker").hide()
 
 	# Courier + parcel, parked on the corner.
 	var rider := _tiny_courier()
@@ -143,120 +155,141 @@ func _tiny_courier() -> Node3D:
 func _build_ui() -> void:
 	root = Control.new()
 	root.theme = UITheme.make_theme()
-	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(root)
-
 	var shade := ColorRect.new()
-	shade.color = Color(0.95, 0.92, 0.85, 0.0)
+	shade.color = Color(0.07, 0.15, 0.19, 0.58)
 	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(shade)
 
-	# Title block, left.
-	var title_box := VBoxContainer.new()
-	title_box.position = Vector2(96, 110)
-	title_box.add_theme_constant_override("separation", 4)
-	root.add_child(title_box)
-	var eyebrow := UIKit.label("A DELIVERY GAME  ·  EASTBOROUGH", UIKit.EYEBROW, UITheme.FADED)
-	title_box.add_child(eyebrow)
-	var title := UIKit.label("Sometime Between", 76, UITheme.INK, true)
-	title_box.add_child(title)
-	var title2 := UIKit.label("11 and 3", 118, UITheme.TERRACOTTA, true)
-	title_box.add_child(title2)
-	var subtitle := UIKit.label("Bike until you can afford the car.\nDrive until you can afford the drone.", 24, UITheme.INK)
-	subtitle.modulate.a = 0.75
-	title_box.add_child(subtitle)
-	var money := UIKit.label("$28 in your pocket  ·  bicycle outside", 19, UITheme.FADED)
-	money_label = money
-	title_box.add_child(money)
-
-	# Menu panel, right.
-	panel = PanelContainer.new()
-	panel.anchor_left = 1.0
-	panel.anchor_right = 1.0
-	panel.anchor_top = 0.5
-	panel.anchor_bottom = 0.5
-	panel.offset_left = -520
-	panel.offset_right = -96
-	panel.offset_top = -250
-	panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	root.add_child(panel)
+	main_scroll = ScrollContainer.new()
+	main_scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	main_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	root.add_child(main_scroll)
 	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 10)
-	margin.add_theme_constant_override("margin_right", 10)
-	panel.add_child(margin)
+	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for edge in ["left", "right", "top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + edge, 24)
+	main_scroll.add_child(margin)
+	content = BoxContainer.new()
+	content.add_theme_constant_override("separation", 32)
+	content.alignment = BoxContainer.ALIGNMENT_CENTER
+	margin.add_child(content)
+	title_box = VBoxContainer.new()
+	title_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	title_box.add_theme_constant_override("separation", 10)
+	content.add_child(title_box)
+	title_box.add_child(UIKit.label("EASTBOROUGH COURIER CO.", 16, UITheme.GOLD, true))
+	title = UIKit.label("Sometime\nBetween", 68, UITheme.PAPER, true)
+	title_box.add_child(title)
+	title2 = UIKit.label("11 and 3", 100, UITheme.GOLD, true)
+	title_box.add_child(title2)
+	subtitle = UIKit.label("Small streets. Big deliveries.\nEarn your next set of wheels.", 22, UITheme.PAPER)
+	subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	title_box.add_child(subtitle)
+	money_label = UIKit.label("", 19, Color("c4e5df"), true)
+	money_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	title_box.add_child(money_label)
+
+	panel = PanelContainer.new()
+	panel.custom_minimum_size.x = 430
+	panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	content.add_child(panel)
 	panel_body = VBoxContainer.new()
 	panel_body.add_theme_constant_override("separation", 12)
-	margin.add_child(panel_body)
-
-	# Level + clock options sit above the buttons.
+	panel.add_child(panel_body)
+	panel_body.add_child(UIKit.label("PLAN YOUR DAY", 16, UITheme.TEAL, true))
 	var level_row := HBoxContainer.new()
-	level_row.add_theme_constant_override("separation", 10)
-	panel_body.add_child(UIKit.label("CITY", 15, UITheme.FADED))
+	level_row.add_theme_constant_override("separation", 8)
+	var group := ButtonGroup.new()
 	for i in 3:
 		var lb := Button.new()
 		lb.text = ["Compact", "Downtown", "Sprawl"][i]
 		lb.toggle_mode = true
+		lb.button_group = group
 		lb.button_pressed = int(GameState.settings.get("city_level", 1)) == i
-		lb.custom_minimum_size = Vector2(0, 40)
+		lb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lb.custom_minimum_size.y = 64
 		lb.add_theme_font_size_override("font_size", 16)
+		var style := UITheme._box(UITheme.PAPER, UITheme.PAPER_DARK, 1, 10)
+		style.content_margin_left = 8
+		style.content_margin_right = 8
+		lb.add_theme_stylebox_override("normal", style)
+		lb.add_theme_stylebox_override("hover", style)
+		lb.add_theme_stylebox_override("disabled", style)
+		var selected := style.duplicate() as StyleBoxFlat
+		selected.bg_color = Color("d5e9e2")
+		selected.border_color = UITheme.TEAL
+		lb.add_theme_stylebox_override("pressed", selected)
 		var idx := i
 		lb.pressed.connect(func():
 			GameState.settings["city_level"] = idx
 			GameState.save_game()
-			for c in level_row.get_children():
-				if c is Button and c != lb:
-					c.button_pressed = false
 			SFX.play("click", -10.0)
 		)
 		level_row.add_child(lb)
 	panel_body.add_child(level_row)
-
-	var clock_row := HBoxContainer.new()
-	clock_row.add_child(UIKit.label("Delivery clock (11 → 3)", 16, UITheme.INK))
 	var clock := CheckButton.new()
+	clock.text = "Timed delivery day"
+	clock.custom_minimum_size.y = 54
+	clock.add_theme_font_size_override("font_size", 19)
 	clock.button_pressed = bool(GameState.settings.get("clock_mode", false))
-	clock.toggled.connect(func(on):
+	clock.toggled.connect(func(on: bool):
 		GameState.settings["clock_mode"] = on
 		GameState.save_game()
-		SFX.play("click", -10.0)
 	)
-	clock_row.add_child(clock)
-	panel_body.add_child(clock_row)
-
-	play_button = UIKit.button("▶   Start the day", true)
-	play_button.tooltip_text = "Hop on and take the first parcel"
+	panel_body.add_child(clock)
+	play_button = UIKit.button("Start the day", true)
+	play_button.custom_minimum_size.y = 68
 	play_button.pressed.connect(_on_play)
 	panel_body.add_child(play_button)
 	_add_menu_button("Your Ride", _show_ride)
 	_add_menu_button("How to Play", _show_help)
 	_add_menu_button("Settings", _show_settings)
-	_add_menu_button("Quit", func(): get_tree().quit())
-
-	var credit := UIKit.label("prototype build 0.1  ·  keyboard, mouse or touch", 15, UITheme.PAPER)
-	credit.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	credit.position = Vector2(96, -52)
-	root.add_child(credit)
+	if not OS.has_feature("web") and not OS.has_feature("mobile"):
+		_add_menu_button("Quit", func(): get_tree().quit())
+	var note := UIKit.label("COLLECT. DELIVER. UPGRADE.", 14, UITheme.FADED, true)
+	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	panel_body.add_child(note)
 
 	overlay = Control.new()
 	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 	overlay.visible = false
 	root.add_child(overlay)
 	var scrim := ColorRect.new()
-	scrim.color = Color(0.15, 0.13, 0.11, 0.35)
+	scrim.color = Color(0.04, 0.09, 0.12, 0.8)
 	scrim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	scrim.gui_input.connect(_on_scrim_input)
 	overlay.add_child(scrim)
 	modal = PanelContainer.new()
-	modal.anchor_left = 0.5
-	modal.anchor_right = 0.5
-	modal.anchor_top = 0.5
-	modal.anchor_bottom = 0.5
-	modal.offset_left = -380
-	modal.offset_right = 380
-	modal.offset_top = -300
-	modal.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	overlay.add_child(modal)
+	modal_scroll = ScrollContainer.new()
+	modal_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	modal.add_child(modal_scroll)
+	get_viewport().size_changed.connect(_layout_menu)
+	_layout_menu()
+
+
+func _layout_menu() -> void:
+	var canvas := get_viewport().get_visible_rect().size
+	portrait = canvas.x < canvas.y
+	var design_width := 400.0 if portrait else clampf(float(DisplayServer.window_get_size().x), 960.0, 1440.0)
+	var factor := canvas.x / design_width
+	root.scale = Vector2.ONE * factor
+	root.size = canvas / factor
+	content.vertical = portrait
+	panel.custom_minimum_size.x = 0 if portrait else 430
+	content.custom_minimum_size.y = root.size.y - 48
+	title.text = "Sometime Between" if portrait else "Sometime\nBetween"
+	title.add_theme_font_size_override("font_size", 31 if portrait else 64)
+	title2.add_theme_font_size_override("font_size", 74 if portrait else 98)
+	subtitle.add_theme_font_size_override("font_size", 18 if portrait else 22)
+	title_box.add_theme_constant_override("separation", 6 if portrait else 14)
+	var width := minf(760.0, root.size.x - 32)
+	modal.position = Vector2((root.size.x - width) * 0.5, 24)
+	modal.size = Vector2(width, root.size.y - 48)
+	modal.custom_minimum_size = Vector2.ZERO
 
 
 func _add_menu_button(text: String, action: Callable) -> void:
@@ -287,25 +320,22 @@ func _on_play() -> void:
 
 # --- modal panels -------------------------------------------------------------
 
-func _open_modal(title: String, build: Callable) -> void:
-	for c in modal.get_children():
+func _open_modal(heading: String, build: Callable) -> void:
+	for c in modal_scroll.get_children():
+		modal_scroll.remove_child(c)
 		c.queue_free()
-	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 6)
-	margin.add_theme_constant_override("margin_right", 6)
-	modal.add_child(margin)
 	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 12)
-	margin.add_child(col)
-	var head := UIKit.label(title, 40, UITheme.INK, true)
-	col.add_child(head)
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_theme_constant_override("separation", 18)
+	modal_scroll.add_child(col)
+	col.add_child(UIKit.label(heading, 32, UITheme.INK, true))
 	build.call(col)
 	var back := UIKit.button("Back", false)
 	back.pressed.connect(_close_modals)
 	col.add_child(back)
 	overlay.visible = true
-	overlay.modulate.a = 0.0
-	create_tween().tween_property(overlay, "modulate:a", 1.0, 0.15)
+	_layout_menu()
+	modal_scroll.scroll_vertical = 0
 	SFX.play("click", -8.0)
 
 
@@ -330,7 +360,8 @@ func _show_ride() -> void:
 			var names := VBoxContainer.new()
 			names.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			names.add_child(UIKit.label(GameState.TIER_NAMES[t], 24, UITheme.INK, true))
-			var desc := UIKit.label(GameState.TIER_DESCRIPTIONS[t], 16, UITheme.FADED)
+			var desc := UIKit.label(GameState.TIER_DESCRIPTIONS[t], 17, UITheme.FADED)
+			desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			names.add_child(desc)
 			row.add_child(names)
 			var status := ""
@@ -339,7 +370,8 @@ func _show_ride() -> void:
 			else:
 				status = "$%d" % GameState.unlock_cost(t)
 			var btn := UIKit.button(status, false)
-			btn.custom_minimum_size = Vector2(140, 44)
+			btn.custom_minimum_size = Vector2(110, 56)
+			btn.add_theme_font_size_override("font_size", 17)
 			btn.disabled = not GameState.is_unlocked(t)
 			btn.pressed.connect(func():
 				GameState.select_tier(t)
@@ -349,38 +381,44 @@ func _show_ride() -> void:
 			)
 			row.add_child(btn)
 			col.add_child(row)
-		col.add_child(UIKit.label("Bicycle included. Car, drone and semi unlock automatically as deliveries pay out.",
-			15, UITheme.FADED))
+		var note := UIKit.label("Bicycle included. Car, drone and semi unlock automatically as deliveries pay out.", 18, UITheme.FADED)
+		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		col.add_child(note)
 	)
 
 
 func _show_help() -> void:
 	_open_modal("How to Play", func(col: VBoxContainer):
-		for line in [
-			["WASD / arrows", "drive the courier"],
-			["Shift", "turbo (car, drone, semi)"],
-			["Tab", "cycle your ride"],
-			["Mouse wheel", "zoom"],
-			["Esc", "pause / menu"],
-			["Touch", "D-pad drives, TURBO holds a boost"],
-			["", ""],
-			["Teal ring (P)", "pick up a parcel"],
-			["Terracotta ring (D)", "deliver it for cash"],
-			["", ""],
-			["Behind buildings you become a silhouette —", ""],
-			["keep an eye on the ink shape as you pass."],
+		for tip in [
+			["01  COLLECT", "Head to the teal P ring. Parcels load automatically when you get close."],
+			["02  DELIVER", "Reach the terracotta D ring to get paid. Your next route appears after each delivery."],
+			["03  UPGRADE", "Keep earning to unlock the car, drone and semi. Switch rides with Tab or the Ride button."],
+			["ON A TOUCHSCREEN", "Use the left D-pad to steer. Hold TURBO to boost. Pinch with two fingers to zoom."],
+			["WITH A KEYBOARD", "WASD or arrows to move. Shift boosts powered rides. Mouse wheel zooms. Esc pauses."],
+			["YOUR WORKING DAY", "Free play has no time limit. Enable the timed day for a short shift; choose its length in Settings."],
 		]:
-			var row := HBoxContainer.new()
-			var k := UIKit.label(line[0], 20, UITheme.INK, true)
-			k.custom_minimum_size = Vector2(240, 0)
-			row.add_child(k)
-			row.add_child(UIKit.label(line[1], 20, UITheme.FADED))
-			col.add_child(row)
+			col.add_child(UIKit.label(tip[0], 18, UITheme.TEAL, true))
+			var description := UIKit.label(tip[1], 20, UITheme.INK)
+			description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			col.add_child(description)
 	)
 
 
 func _show_settings() -> void:
 	_open_modal("Settings", func(col: VBoxContainer):
+		var duration := OptionButton.new()
+		duration.custom_minimum_size.y = 56
+		for minutes in [5, 10, 15]:
+			duration.add_item("%d minute shift" % minutes)
+			duration.set_item_metadata(duration.item_count - 1, minutes)
+			if int(GameState.settings.get("day_minutes", 10)) == minutes:
+				duration.select(duration.item_count - 1)
+		duration.item_selected.connect(func(idx: int):
+			GameState.settings["day_minutes"] = duration.get_item_metadata(idx)
+			GameState.save_game()
+		)
+		col.add_child(UIKit.label("Timed day length", 22))
+		col.add_child(duration)
 		var sfx_row := HBoxContainer.new()
 		sfx_row.add_child(UIKit.label("Sound", 22))
 		var toggle := CheckButton.new()
@@ -391,6 +429,8 @@ func _show_settings() -> void:
 			if on:
 				SFX.play("click", -6.0)
 		)
+		toggle.custom_minimum_size.y = 56
+		sfx_row.get_child(0).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		sfx_row.add_child(toggle)
 		col.add_child(sfx_row)
 
@@ -403,6 +443,8 @@ func _show_settings() -> void:
 			GameState.save_game()
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if on else DisplayServer.WINDOW_MODE_WINDOWED)
 		)
+		fs.custom_minimum_size.y = 56
+		fs_row.get_child(0).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		fs_row.add_child(fs)
 		col.add_child(fs_row)
 
@@ -417,6 +459,7 @@ func _show_settings() -> void:
 			GameState.settings["camera_zoom"] = v
 			GameState.save_game()
 		)
+		zoom.custom_minimum_size.y = 56
 		zoom_row.add_child(zoom)
 		col.add_child(zoom_row)
 
@@ -435,6 +478,8 @@ func _show_settings() -> void:
 			GameState.save_game()
 			SFX.play("click", -6.0)
 		)
+		touch.custom_minimum_size = Vector2(120, 56)
+		touch_row.get_child(0).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		touch_row.add_child(touch)
 		col.add_child(touch_row)
 

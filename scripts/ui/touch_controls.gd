@@ -183,7 +183,7 @@ func _ready() -> void:
 ## ~55 CSS px, over the 48 px minimum touch target. Big screens keep the design
 ## size - a pad that size is a good target on a phone and a nuisance on a
 ## monitor.
-const PAD_SCREEN_SHARE := 0.46
+const PAD_SCREEN_SHARE := 0.38
 const MIN_PIXELS_PER_UNIT := 0.05
 const MAX_SCALE_LIMIT := 2.6
 ## Comfortable touch target, in window pixels. 48 is the hard accessibility
@@ -199,7 +199,7 @@ var _per_unit := 1.0
 ## size.
 func pixels_per_unit() -> float:
 	return _per_unit
-const MAX_STICK := 360.0   # design diameter in px
+const MAX_STICK := 260.0   # design diameter in px
 
 
 func _apply_scale() -> void:
@@ -614,8 +614,11 @@ const D_PAD_EDGE := 0.26
 ## too needs REACH - FILL > FILL, i.e. REACH > 2*FILL; at 0.66/0.50 the top and
 ## left boxes still overlapped by a third of a cell in the corner. 0.70/0.30
 ## leaves a 0.10-cell gutter on both axes, so the four read as four buttons.
+## Closing the cross too far makes neighbours touch: at REACH exactly 2*FILL the
+## gutter is zero, and at 0.64 it is 6 CSS px, which is too tight to read. 0.66
+## leaves a clear 18 px gutter on a phone while needing a smaller pad than 0.70.
 const DPAD_FILL := 0.30
-const DPAD_REACH := 0.70
+const DPAD_REACH := 0.66
 
 
 func _update_stick(pos: Vector2) -> void:

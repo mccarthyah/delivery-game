@@ -10,10 +10,10 @@ enum Tier { ON_FOOT, BICYCLE, CAR, DRONE, SEMI }
 const TIER_NAMES := ["On Foot", "Bicycle", "Car", "Drone", "Semi"]
 const TIER_DESCRIPTIONS := [
 	"Hustle. Every second counts when you're on foot.",
-	"Faster on the flat, still slow uphill.",
-	"Fast on the grid, heavy in traffic.",
-	"Straight lines over rooftops — power lines bite.",
-	"Slow to start, but deliveries pay double. Fits anywhere.",
+	"Quick, nimble and ready for the next parcel.",
+	"Fast on the grid. Hold turbo on clear streets.",
+	"Fly straight over rooftops and traffic.",
+	"Heavy hauler. Slower starts, bigger delivery payouts.",
 ]
 const TIER_COLORS := [
 	Color(0.82, 0.45, 0.34),
@@ -41,18 +41,22 @@ var clock_mode: bool = false  # The clock starts at 11:00 and runs to 15:00.
 var money: int = START_MONEY
 var best_total: int = 0
 var deliveries_made: int = 0
+var best_day: int = 0
+var last_run := {"earnings": 0, "deliveries": 0}
 var tiers_unlocked: Array[int] = [Tier.ON_FOOT, Tier.BICYCLE]
 var settings := {
 	"sfx": true,
 	"camera_zoom": 1.0,
 	"fullscreen": false,
 	"clock_mode": false,   # off by default: "not to start"
+	"day_minutes": 10,
 	"city_level": 1,       # 0 = compact, 1 = downtown, 2 = sprawl
 	"touch_controls": "auto",  # "auto" | "on" | "off"
 	"force_touch": false,      # pretend to be a touchscreen (capture + testing)
 }
 
 const SAVE_PATH := "user://sometime_between.save"
+var save_path := SAVE_PATH  # Tests redirect writes to their own file.
 
 
 func _ready() -> void:
@@ -61,6 +65,9 @@ func _ready() -> void:
 
 func reset_progress() -> void:
 	money = START_MONEY
+	best_total = 0
+	best_day = 0
+	last_run = {"earnings": 0, "deliveries": 0}
 	deliveries_made = 0
 	tiers_unlocked = [Tier.ON_FOOT, Tier.BICYCLE]
 	transport_tier = START_TIER
@@ -82,6 +89,8 @@ func can_unlock(tier: int) -> bool:
 
 
 func try_unlock(tier: int) -> bool:
+	if not UNLOCK_COSTS.has(tier):
+		return false
 	if is_unlocked(tier) or money < unlock_cost(tier):
 		return false
 	if unlock_cost(tier) > 0:
@@ -115,6 +124,12 @@ func record_delivery() -> void:
 	deliveries_made += 1
 
 
+func record_run(earnings: int, count: int) -> void:
+	last_run = {"earnings": earnings, "deliveries": count}
+	best_day = maxi(best_day, earnings)
+	save_game()
+
+
 func money_text(amount: int) -> String:
 	return "$" + _with_commas(amount)
 
@@ -134,12 +149,13 @@ func save_game() -> void:
 	var data := {
 		"money": money,
 		"best_total": best_total,
+		"best_day": best_day,
 		"deliveries_made": deliveries_made,
 		"tiers_unlocked": Array(tiers_unlocked),
 		"transport_tier": transport_tier,
 		"settings": settings.duplicate(),
 	}
-	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	var f := FileAccess.open(save_path, FileAccess.WRITE)
 	if f == null:
 		push_warning("Could not write save file: %s" % FileAccess.get_open_error())
 		return
@@ -148,9 +164,9 @@ func save_game() -> void:
 
 
 func load_game() -> void:
-	if not FileAccess.file_exists(SAVE_PATH):
+	if not FileAccess.file_exists(save_path):
 		return
-	var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
+	var f := FileAccess.open(save_path, FileAccess.READ)
 	if f == null:
 		return
 	var text := f.get_as_text()
@@ -161,16 +177,21 @@ func load_game() -> void:
 	var data: Dictionary = parsed
 	money = int(data.get("money", START_MONEY))
 	best_total = int(data.get("best_total", money))
+	best_day = maxi(0, int(data.get("best_day", 0)))
 	deliveries_made = int(data.get("deliveries_made", 0))
-	var unlocked: Array[int] = [Tier.ON_FOOT]
-	for t in data.get("tiers_unlocked", [Tier.BICYCLE]):
+	var unlocked: Array[int] = [Tier.ON_FOOT, Tier.BICYCLE]
+	var saved_unlocked: Variant = data.get("tiers_unlocked", [])
+	if not saved_unlocked is Array:
+		saved_unlocked = []
+	for t in saved_unlocked:
 		var ti := int(t)
 		if ti >= 0 and ti <= Tier.SEMI and not unlocked.has(ti):
 			unlocked.append(ti)
 	tiers_unlocked = unlocked
 	var saved_tier := int(data.get("transport_tier", START_TIER))
 	transport_tier = saved_tier if is_unlocked(saved_tier) else START_TIER
-	var saved_settings: Dictionary = data.get("settings", {})
+	var raw_settings: Variant = data.get("settings", {})
+	var saved_settings: Dictionary = raw_settings if raw_settings is Dictionary else {}
 	for k in saved_settings.keys():
 		if settings.has(k):
 			settings[k] = saved_settings[k]

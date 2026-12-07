@@ -18,12 +18,14 @@ static func label(text: String, size: int, colour: Color = UITheme.INK, bold := 
 static func button(text: String, primary := false) -> Button:
 	var b := Button.new()
 	b.text = text
-	b.custom_minimum_size = Vector2(268, 56)
+	b.custom_minimum_size = Vector2(0, 60)
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	if primary:
-		var hov := b.get_theme_stylebox("hover", "Button").duplicate() as StyleBoxFlat
-		hov.border_color = UITheme.TERRACOTTA
-		b.add_theme_stylebox_override("hover", hov)
+		b.add_theme_stylebox_override("normal", UITheme._box(UITheme.TEAL, UITheme.TEAL, 2, 12))
+		b.add_theme_stylebox_override("hover", UITheme._box(Color("23685f"), UITheme.TEAL, 2, 12))
+		b.add_theme_stylebox_override("pressed", UITheme._box(Color("1b514b"), UITheme.TEAL, 2, 12))
+		for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+			b.add_theme_color_override(state, UITheme.PAPER)
 	return b
 
 
