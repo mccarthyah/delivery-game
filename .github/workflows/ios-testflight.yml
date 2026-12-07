@@ -422,8 +422,40 @@ jobs:
           # altool looks for AuthKey_<KEY_ID>.p8 in API_PRIVATE_KEYS_DIR.
           KEY_DIR="$RUNNER_TEMP/private_keys"
           mkdir -p "$KEY_DIR"
-          printf '%s\n' "$ASC_PRIVATE_KEY" > "$KEY_DIR/AuthKey_${ASC_KEY_ID}.p8"
-          chmod 600 "$KEY_DIR/AuthKey_${ASC_KEY_ID}.p8"
+          KEY="$KEY_DIR/AuthKey_${ASC_KEY_ID}.p8"
+          printf '%s\n' "$ASC_PRIVATE_KEY" > "$KEY"
+          chmod 600 "$KEY"
+
+          # Validate here: a malformed key otherwise surfaces from altool as an
+          # authentication failure, which gives no hint that the key itself is
+          # at fault. Common causes are base64-encoding the .p8 (it is already
+          # PEM text), a UTF-8 BOM from an editor, or a truncated paste.
+          python3 - "$KEY" <<'PYEOF'
+          import base64, sys
+          raw = open(sys.argv[1], encoding="utf-8").read()
+          problems = []
+          if raw.startswith("\ufeff"):
+              problems.append("file starts with a UTF-8 BOM (re-save as UTF-8 without BOM)")
+          if "BEGIN PRIVATE KEY" not in raw:
+              problems.append("no 'BEGIN PRIVATE KEY' line - is this really an App Store Connect .p8, and not base64 or JSON?")
+          if raw.count("-----BEGIN") != 1 or raw.count("-----END") != 1:
+              problems.append("expected exactly one BEGIN/END pair (file may contain several keys or be truncated)")
+          body = "".join(l for l in raw.splitlines() if not l.startswith("-----") and l.strip())
+          try:
+              der = base64.b64decode(body, validate=True)
+          except Exception as exc:
+              der = b""
+              problems.append(f"body is not valid base64: {exc}")
+          if der and der[:1] != b"\x30":
+              problems.append("decoded key does not look like DER (expected to start with 0x30)")
+          if problems:
+              print("::error::ASC_PRIVATE_KEY looks malformed:")
+              for p in problems:
+                  print(f"::error::  - {p}")
+              sys.exit(1)
+          print(f"API key looks well formed ({len(der)} DER bytes).")
+          PYEOF
+
           echo "API_PRIVATE_KEYS_DIR=$KEY_DIR" >> "$GITHUB_ENV"
 
       - name: Validate with App Store Connect
