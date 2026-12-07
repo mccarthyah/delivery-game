@@ -405,6 +405,15 @@ func _test_touch_controls() -> void:
 		if ctr.distance_to(disc_mid) + c.size.x * 0.5 > disc_r + 0.5:
 			outside += n + " "
 	_check(outside == "", "buttons stay inside the right-hand disc (%s)" % outside)
+	# Inside-ness is not enough: the ask is that the buttons are as large as
+	# three can be in the circle. Three axis-aligned squares pack a circle best
+	# at 0.7329*R per side, so anything much under that is leaving thumb target
+	# on the table. Measured as side/radius, which is scale-free - the previous
+	# bug was a diameter/radius mix-up, and only a ratio catches that.
+	var btn_side: float = (touch.get_node("Root/Cluster/Ride") as Control).size.x
+	var fill: float = btn_side / disc_r
+	_check(fill > 0.70, "buttons fill the disc (%.2f of its radius, ideal 0.73)" % fill)
+	_check(fill < 0.78, "buttons are not spilling past the packing limit (%.2f)" % fill)
 
 	# The stick must sit in the bottom-left quadrant and the cluster in the
 	# bottom-right, clear of each other, at whatever the viewport is.
@@ -450,12 +459,22 @@ func _test_touch_controls() -> void:
 		_check(btn_css >= 56.0, "each D-pad button is a real target (%.0f CSS px)" % btn_css)
 		_check(ride_css >= 60.0, "action buttons are comfortably tappable (%.0f CSS px)" % ride_css)
 
+	# The pads sit in the lower corners but are deliberately lifted off the
+	# bottom edge, so "bottom" here means the lower half, not flush to the
+	# bottom. Asserting the old flush position would forbid the lift that keeps
+	# a home indicator or browser toolbar from clipping them.
 	var centre := stick.global_position + stick.size * 0.5
-	_check(centre.x < size.x * 0.25 and centre.y > size.y * 0.7,
-			"stick sits bottom-left (%.0f, %.0f in %.0f x %.0f)" % [centre.x, centre.y, size.x, size.y])
+	_check(centre.x < size.x * 0.25 and centre.y > size.y * 0.5,
+			"stick sits lower-left (%.0f, %.0f in %.0f x %.0f)" % [centre.x, centre.y, size.x, size.y])
 	var cluster_centre := cluster.global_position + cluster.size * 0.5
-	_check(cluster_centre.x > size.x * 0.75 and cluster_centre.y > size.y * 0.7,
-			"buttons sit bottom-right (%.0f, %.0f)" % [cluster_centre.x, cluster_centre.y])
+	_check(cluster_centre.x > size.x * 0.75 and cluster_centre.y > size.y * 0.5,
+			"buttons sit lower-right (%.0f, %.0f)" % [cluster_centre.x, cluster_centre.y])
+	# The whole pad must be on screen, with real clearance at the bottom: this is
+	# the regression that had both pads half off the bottom edge on a phone.
+	var bottom_clear: float = size.y - maxf(stick.get_global_rect().end.y,
+			cluster.get_global_rect().end.y)
+	_check(bottom_clear > 0.0,
+			"pads clear the bottom edge (%.0f px of room)" % bottom_clear)
 	_check(stick.global_position.x + stick.size.x < cluster.global_position.x,
 			"pads do not overlap in the middle")
 

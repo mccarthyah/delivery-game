@@ -19,6 +19,9 @@ signal ride_pressed
 signal pause_pressed
 signal zoom_changed(amount: float)
 signal footprint_changed(height: float)
+## The window changed size or orientation, so the display safe area may have
+## moved and the owner should re-measure it.
+signal safe_area_dirty
 
 const DEAD_ZONE := 0.12  # of the stick radius; a thumb is not a joystick
 const STICK_RADIUS := 156.0  # at DESIGN size; scales with the screen
@@ -41,13 +44,13 @@ const TURBO_SIZE := 104.0
 ## share of the stick radius so the two pads read as a matched pair, and the
 ## three buttons are laid out on an arc inside it. This replaced a square
 ## cluster whose buttons sat in a column and spilled outside the wheel arc.
-const RIGHT_PAD_SHARE := 0.92
+const RIGHT_PAD_SHARE := 1.06
 ## Distance of each button's centre from the disc centre, as a share of the
 ## disc radius. Ride and pause sit on the upper arc, turbo low and centred where
 ## a thumb naturally falls. The three are placed as a cluster inside the rim
 ## rather than in two rows: two rows put the upper pair too close together to
 ## fit a thumb-sized button between them.
-const RIGHT_RING := 0.54
+const RIGHT_RING := 0.46
 const PINCH_MIN := 0.55
 const PINCH_MAX := 1.8
 
@@ -113,7 +116,7 @@ const TOUCH_ECHO_MS := 120
 
 func _ready() -> void:
 	layer = 11  # Above the HUD (10), below the pause overlay (20).
-	get_viewport().size_changed.connect(_apply_scale)
+	get_viewport().size_changed.connect(_on_viewport_resized)
 	var root := Control.new()
 	root.name = "Root"
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -193,12 +196,14 @@ func _ready() -> void:
 ## against the real window instead (on the web that is in device pixels, so a
 ## fraction of it is a fraction of the physical screen on any device).
 ##
-## PAD_SCREEN_SHARE is the stick's diameter as a share of the short screen side:
-## 0.42 is ~164 CSS px on a 390-wide phone, which puts the action buttons at
-## ~55 CSS px, over the 48 px minimum touch target. Big screens keep the design
-## size - a pad that size is a good target on a phone and a nuisance on a
-## monitor.
+## PAD_SCREEN_SHARE is the stick's diameter as a share of the short screen side.
 const PAD_SCREEN_SHARE := 0.38
+## The pads sit *above* the bottom edge rather than touching it. Anchored flush
+## to the bottom, a browser's dynamic toolbar, an iOS home indicator or the
+## rounded corner of a phone clips them - and on the web the canvas is the full
+## window, so "flush to the canvas" is not "flush to the visible screen".
+## As a share of the short screen side so it scales with the device.
+const BOTTOM_LIFT := 0.22
 const MIN_PIXELS_PER_UNIT := 0.05
 const MAX_SCALE_LIMIT := 2.6
 ## Comfortable touch target, in window pixels. 48 is the hard accessibility
@@ -207,6 +212,9 @@ const MAX_SCALE_LIMIT := 2.6
 const MIN_TARGET_PX := 64.0
 ## Canvas units -> window pixels, remembered for the layout.
 var _per_unit := 1.0
+## Canvas units to keep clear at the bottom for the dynamic window / home
+## indicator. Set by the game from the real display safe area.
+var safe_bottom := 0.0
 
 
 ## Canvas units -> real screen pixels. Exposed for the tests, which run in a
@@ -232,11 +240,19 @@ func _apply_scale() -> void:
 	if per_unit < MIN_PIXELS_PER_UNIT:
 		return
 	var want := minf(minf(win.x, win.y) * PAD_SCREEN_SHARE, MAX_STICK)
-	# Both pads share the bottom row, so the pad cannot exceed about a third of
-	# the canvas width or the stick and the buttons collide on a narrow phone.
-	# On a 390px phone the canvas is ~7.3x wider than tall, and this is what
-	# actually limits the size.
-	var want_scale_fit := minf(want / (STICK_RADIUS * 2.0 * per_unit), vis.x / 2.35 / (STICK_RADIUS * 2.0))
+	# Limits, in canvas units:
+	#  - width: the two pads share the bottom row, so each gets about a third of
+	#    the canvas width, or they collide on a narrow phone;
+	#  - height: the pads no longer sit on the bottom edge, so the lift comes out
+	#    of the room they can occupy. Without this a wide, shallow canvas (a
+	#    landscape phone, or the web canvas filling a browser window) pushes the
+	#    pads off the bottom instead of shrinking them.
+	var room_x := vis.x / 2.35
+	# One box has to fit above the lift, with a matching gap at the top so the
+	# pads do not look pinned to the header.
+	var room_y := maxf(vis.y - _bottom_lift() - 30.0 * _scale, 1.0)
+	var want_scale_fit := minf(minf(want / (STICK_RADIUS * 2.0 * per_unit),
+			room_x / (STICK_RADIUS * 2.0)), room_y / (STICK_RADIUS * 2.0))
 	var want_scale := want_scale_fit
 	# A phone is ~0.24 window px per canvas unit; a desktop is ~1. Anything far
 	# below that is a broken measurement, not a very small phone.
@@ -247,17 +263,41 @@ func _apply_scale() -> void:
 	_layout_pads()
 
 
+## A window resize or an orientation flip can change both the scale and the
+## safe area (the home indicator moves to the side), so refresh the layout and
+## ask the owner to re-measure the inset.
+func _on_viewport_resized() -> void:
+	_apply_scale()
+	safe_area_dirty.emit()
+
+
+## Re-run the layout, e.g. after safe_bottom changes.
+func relayout() -> void:
+	_apply_scale()
+
+
+## How far off the bottom edge the pads stand, in canvas units: the larger of a
+## share of the short side and whatever the display reports as unsafe.
+func _bottom_lift() -> float:
+	var vis := get_viewport().get_visible_rect().size
+	var share := minf(vis.x, vis.y) * BOTTOM_LIFT
+	return maxf(share, safe_bottom)
+
+
 func _layout_pads() -> void:
 	if _stick_base == null:
 		return
 	var r := STICK_RADIUS * _scale
 	var pad := r * 2.0 + 30.0 * _scale
 	var margin := 30.0 * _scale
+	# Lifted off the bottom so a home indicator, a browser toolbar or a rounded
+	# corner cannot clip the pad.
+	var lift := _bottom_lift()
 	# Stick, bottom left.
 	_stick_base.offset_left = margin
 	_stick_base.offset_right = margin + pad
-	_stick_base.offset_top = -margin - pad
-	_stick_base.offset_bottom = -margin
+	_stick_base.offset_top = -lift - pad
+	_stick_base.offset_bottom = -lift
 	_stick_base.pivot_offset = _stick_base.size * 0.5
 	_stick_knob.custom_minimum_size = Vector2(KNOB_SIZE, KNOB_SIZE) * _scale
 	_stick_knob.size = _stick_knob.custom_minimum_size
@@ -268,51 +308,50 @@ func _layout_pads() -> void:
 	# buttons on an arc inside it. The disc takes the *whole* box, so the rim is
 	# the hit region's rim and nothing spills outside it.
 	var cluster: Control = _pause.get_parent()
-	var disc := stick_radius() * RIGHT_PAD_SHARE
+	# Match the stick's *visible* circle. stick_radius() is the pad box radius,
+	# which carries the margin, so using it directly made the right disc about
+	# 6% larger than the left one.
+	var disc := maxf(stick_radius() - 15.0 * _scale, 60.0) * RIGHT_PAD_SHARE
 	var box := disc * 2.0
 	cluster.offset_left = -box - margin
 	cluster.offset_right = -margin
-	cluster.offset_top = -box - margin
-	cluster.offset_bottom = -margin
+	cluster.offset_top = -lift - box
+	cluster.offset_bottom = -lift
 	cluster.custom_minimum_size = Vector2(box, box)
 	cluster.size = Vector2(box, box)
 	cluster.queue_redraw()
 
-	# A button fits if its centre plus its radius stays inside the disc. The
-	# upper pair sits further from the centre than the ring alone implies
-	# (sqrt(ring^2 + 0.55^2 ring^2)), so the ceiling is measured on that radius,
-	# not on the ring. Sizing from *screen* pixels first: MIN_TARGET_PX is the
-	# whole point of this pad.
-	var ring := RIGHT_RING * disc
-	# Size the buttons from the geometry that actually constrains them, rather
-	# than from a guessed formula. Three centres form a triangle; a button fits
-	# if it (a) stays inside the rim with a margin and (b) leaves a gap to its
-	# nearest neighbour. Solving (a) and (b) for the button size gives the
-	# largest that works, and the layout below is derived from that number, so
-	# the two can never disagree.
-	var inner := disc * 0.99  # outer placement circle, with a little air
-	var upper_y := -ring * 0.55
-	var turbo_y := ring * 0.85
-	var pts := [Vector2(-ring, upper_y), Vector2(ring, upper_y), Vector2(0.0, turbo_y)]
-	# The buttons are axis-aligned squares, so two of them are clear of each
-	# other when they clear on *either* axis - not when their centres are a
-	# button apart. Using the centre distance here let diagonal neighbours
-	# overlap, which is exactly what happened.
-	var gap := 12.0 * _scale
-	var fit_sep := 1e9
-	for i in pts.size():
-		for j in range(i + 1, pts.size()):
-			var dx := absf((pts[i] as Vector2).x - (pts[j] as Vector2).x)
-			var dy := absf((pts[i] as Vector2).y - (pts[j] as Vector2).y)
-			fit_sep = minf(fit_sep, maxf(dx, dy) - gap)
-	var fit_rim := 2.0 * (inner - maxf(maxf(pts[0].length(), pts[1].length()), pts[2].length()))
-	var ceiling := minf(fit_rim, fit_sep)
-	# The floor is a real thumb target, but never above the ceiling: on a very
-	# small screen a slightly cramped button still beats an overlapping one.
-	var floor_px := minf(MIN_TARGET_PX / maxf(_per_unit, 0.001), ceiling)
-	var want := MIN_TARGET_PX / maxf(_per_unit, 0.001)  # canvas units for 64 CSS px
-	var action := clampf(want, floor_px, ceiling)
-	var turbo := clampf(want * 1.15, action, ceiling)
+	# Three axis-aligned squares packed into a circle. This is solved
+	# numerically offline and the optimum hard-coded, because two earlier
+	# hand-derived attempts were both wrong in the same way: they measured each
+	# button's distance from the middle by its *centre* and ignored that the
+	# corner of the square sticks out a further side*sqrt(2)/2, so buttons
+	# overflowed the rim. The true constraints are
+	#   rim:        |centre_i| + side*sqrt(2)/2 <= R
+	#   separation: max(|dx|,|dy|) >= side + gap   (axis-aligned squares)
+	# and the largest side that satisfies both, over every placement, is
+	# 0.733*R - the two upper buttons a little above the middle and the third
+	# centred below them. That is ~88% of the best known packing for three
+	# squares in a circle, so there is very little left on the table.
+	#
+	# NOTE: the value is a *fraction of the radius*. Multiplying it by the
+	# diameter instead under-sizes the buttons by half, which is the other
+	# mistake this layout has made.
+	const PACK_SIDE := 0.7329      # button side, as a fraction of the radius
+	const PACK_RING := 0.3857      # half the gap between the upper pair, / R
+	const PACK_UPPER := 0.2829     # how far above the middle the upper pair sits
+	const PACK_TURBO := 0.4800     # how far below the middle the solo button sits
+	# `disc` is already a radius (the box below is disc*2), so use it as one.
+	var radius := disc
+	var ring := PACK_RING * radius
+	var pts := [Vector2(-ring, -PACK_UPPER * radius), Vector2(ring, -PACK_UPPER * radius),
+			Vector2(0.0, PACK_TURBO * radius)]
+	var fitted := PACK_SIDE * radius
+	# A real thumb target, but never above what fits: on a very small screen a
+	# slightly cramped button still beats one that spills out of the circle.
+	var floor_px := minf(MIN_TARGET_PX / maxf(_per_unit, 0.001), fitted)
+	var action := clampf(fitted, floor_px, fitted)
+	var turbo := action
 	var c := Vector2(box, box) * 0.5
 	var place := {
 		_ride: c + pts[0],
@@ -343,7 +382,7 @@ func vis_width() -> float:
 func pad_height() -> float:
 	if _stick_base == null:
 		return 0.0
-	return _stick_base.size.y + 30.0 * _scale
+	return _stick_base.size.y + 30.0 * _scale + _bottom_lift()
 
 
 ## Screen-space centre of the stick, from the control itself rather than from

@@ -39,6 +39,19 @@ func _init() -> void:
 					hits += " OVERLAPS_PAD%d" % i
 			var off := "" if (r.end.x <= vis.x + 1 and r.position.x >= -1 and r.end.y <= vis.y + 1 and r.position.y >= -1) else " OFFSCREEN"
 			log.store_line("hud %-14s %s%s%s" % [c.get_class(), r, hits, off])
+	# Report the player-facing size. Canvas units mean nothing to a thumb: the
+	# button has to be measured in CSS px, which is units / pixels_per_unit.
+	if touch_on:
+		var t2 = game.get_node("TouchControls")
+		var k: float = t2.pixels_per_unit()
+		var stick_r: float = t2.stick_radius()
+		var disc_n: Control = t2.get_node("Root/Cluster")
+		var disc_r: float = minf(disc_n.size.x, disc_n.size.y) * 0.5
+		var btn_n: Control = t2.get_node("Root/Cluster/Ride")
+		var clear: float = vis.y - maxf(t2.get_node("Root/Stick").get_global_rect().end.y, disc_n.get_global_rect().end.y)
+		log.store_line("CSS stick %.0f disc %.0f BTN %.1f fill %.0f%% bottomclear %.0f/unit %.4f" % [
+			stick_r * 2.0 * k, disc_r * 2.0 * k, btn_n.size.x * k,
+			(btn_n.size.x / disc_r) * 50.0, clear * k, k])
 	log.close()
 	print("wrote /tmp/touch_layout.txt")
 	quit()

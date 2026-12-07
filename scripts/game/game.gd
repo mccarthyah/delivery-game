@@ -81,11 +81,43 @@ func _maybe_add_touch_controls() -> void:
 	_touch.camera_zoom = cam_rig.zoom
 	add_child(_touch)
 	hud.set_touch_mode(true)
+	# Feed the pads the real display inset, so a home indicator or a browser
+	# toolbar cannot clip them. Only meaningful on a phone/web build; on a
+	# desktop the safe area is the whole window and this is a no-op.
+	_apply_safe_area()
 	# The layer lays out in _ready, which fires inside add_child, so its size is
 	# known now. Tell the HUD how tall the pads really are and keep it current
 	# when the screen changes.
 	hud.set_pad_footprint(_touch.pad_height())
 	_touch.footprint_changed.connect(hud.set_pad_footprint)
+	_touch.safe_area_dirty.connect(_apply_safe_area)
+
+
+## Tell the pads how much of the bottom edge is unusable (home indicator,
+## browser toolbar). The value is in window pixels, so it is converted to canvas
+## units before being handed over; get_display_safe_area() is in screen pixels.
+func _apply_safe_area() -> void:
+	if _touch == null:
+		return
+	var window := get_window()
+	var screen_size := DisplayServer.screen_get_size(window.current_screen)
+	var safe: Rect2i = DisplayServer.get_display_safe_area()
+	if screen_size.y <= 0 or safe.size.y <= 0:
+		_touch.safe_bottom = 0.0
+		hud.set_safe_bottom(0.0)
+		return
+	# get_display_safe_area() is in *screen* pixels, while pixels_per_unit() is
+	# canvas units -> *window* pixels. On a HiDPI display those two differ, so
+	# the window/screen ratio is folded in rather than assuming they match.
+	var screen_px := maxf(1.0, float(screen_size.y))
+	var win_px := maxf(1.0, float(window.size.y))
+	var scale_px := win_px / screen_px
+	var inset_px := maxf(0.0, float(screen_size.y - safe.end.y)) * scale_px
+	var k: float = _touch.pixels_per_unit()
+	var inset := inset_px / k if k > 0.0 else 0.0
+	_touch.safe_bottom = inset
+	hud.set_safe_bottom(inset)
+	_touch.relayout()
 
 
 ## Explicit entry point for the touch layer (tests, and hosts that hand the

@@ -27,6 +27,12 @@ const MAP_SIZE := 196.0
 ## Pad footprint, reported by the touch layer so the HUD never guesses wrong
 ## about how much of the corner the thumbs own.
 var pad_height := 204.0
+## Unusable band at the bottom of the display (home indicator, browser
+## toolbar), in canvas units. Set by the game once the window exists.
+var safe_bottom := 0.0
+## Minimum distance every HUD element keeps from a screen edge, so nothing
+## crowds a rounded corner or the dynamic window. Scaled by _unit.
+const EDGE := 28.0
 const MAP_SPAN := 230.0  ## world units the minimap width covers
 
 
@@ -148,6 +154,12 @@ func set_tier(name: String) -> void:
 
 ## The touch layer calls this with its real on-screen footprint, so the HUD can
 ## lift its bottom line and minimap clear of pads that scale with the screen.
+## The bottom band the display keeps for itself, in canvas units.
+func set_safe_bottom(units: float) -> void:
+	safe_bottom = maxf(0.0, units)
+	_layout_readable_hud()
+
+
 func set_pad_footprint(height: float) -> void:
 	pad_height = height
 	if _touch_mode:
@@ -199,13 +211,15 @@ func _anchor_bottom_centre(c: Control, width: float, lift: float, height: float)
 
 ## The pads own the bottom-right corner; the map moves up out of their way.
 func _place_map(touch: bool) -> void:
-	var margin := 20.0 * _unit
+	# Keep the map off the rounded corner and the bottom inset.
+	var margin := maxf(20.0 * _unit, EDGE * _unit) + (safe_bottom if not touch else 0.0)
 	var map_size := minf(156.0 * _unit, get_viewport().get_visible_rect().size.x * 0.28)
 	map.custom_minimum_size = Vector2.ONE * map_size
 	map.size = Vector2.ONE * map_size
 	var top := -map_size - margin
 	if touch:
-		top = -map_size - margin - pad_height - 26.0 * _unit
+		# Clear the pads and the bottom inset (home indicator / browser bar).
+		top = -map_size - margin - pad_height - 26.0 * _unit - safe_bottom
 	map.anchor_left = 1.0
 	map.anchor_right = 1.0
 	map.anchor_top = 1.0
@@ -335,11 +349,15 @@ func _layout_readable_hud() -> void:
 	_unit = 1.0 if DisplayServer.get_name() == "headless" else canvas.x / physical_width * clampf(physical_width / 1000.0, 0.85, 1.15)
 	_header_bg.size = Vector2(canvas.x, (250.0 if clock_box.visible else 180.0) * _unit if canvas.x < canvas.y else 104.0 * _unit)
 	_left.scale = Vector2.ONE * _unit
-	_left.position = Vector2(20, 18) * _unit
+	var edge := EDGE * _unit
+	_left.position = Vector2(edge, edge)
 	_right.scale = Vector2.ONE * _unit
-	_right.position = Vector2(canvas.x - 312 * _unit, 18 * _unit)
+	# The ride box is right-anchored by its own width, so pull it in by the
+	# edge inset rather than hard-coding a canvas width that clips on a phone.
+	_right.position = Vector2(canvas.x - 312 * _unit - (edge - 28.0 * _unit), edge)
 	clock_box.scale = Vector2.ONE * _unit
-	clock_box.position = Vector2(canvas.x * 0.5 - 120 * _unit, (95.0 if canvas.x < canvas.y else 18.0) * _unit)
+	var clock_y := (95.0 + edge / maxf(_unit, 0.001) - 18.0) if canvas.x < canvas.y else edge
+	clock_box.position = Vector2(canvas.x * 0.5 - 120 * _unit, clock_y)
 	dest_label.add_theme_font_size_override("font_size", int(22 * _unit))
 	hints.add_theme_font_size_override("font_size", int(15 * _unit))
 	dest_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
