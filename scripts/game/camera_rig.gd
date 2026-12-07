@@ -24,7 +24,11 @@ const MIN_HORIZONTAL_SPAN := 62.0  # world units across the short side (~4.4 roa
 ## silhouette test uses this to decide where the figure actually is).
 const FOCUS_LIFT := 1.4
 
-@export var follow_lerp: float = 6.0
+## Camera follow stiffness. Too soft and the courier slides around the screen
+## like it is on ice (at 6.0 it lagged by 15% of the screen height at full
+## bike speed); too stiff and the world judders. 14.0 keeps it feeling
+## attached without transmitting every physics-step jitter.
+@export var follow_lerp: float = 14.0
 ## "We will have it timed but not to start." Instant for now.
 @export var instant_silhouette: bool = true
 @export var fade_time: float = 0.0

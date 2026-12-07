@@ -404,29 +404,37 @@ function paintTouchControls(ctx, opts = {}) {
   const cx = clampL + PAD / 2;
   const cy = H - 26 - PAD / 2;
 
-  // Stick ring.
-  ctx.fillStyle = css(paper, 0.26);
-  ctx.beginPath(); ctx.arc(cx, cy, RADIUS + 10, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = css([1, 1, 1], 0.20); ctx.lineWidth = 8;
-  ctx.beginPath(); ctx.arc(cx, cy, RADIUS, 0, Math.PI * 2); ctx.stroke();
-  for (let i = 0; i < 4; i++) {
-    const a = (Math.PI * 2 * i) / 4 - Math.PI / 2;
-    const dx = Math.cos(a), dy = Math.sin(a);
-    ctx.strokeStyle = css([1, 1, 1], 0.22); ctx.lineWidth = 3;
+  // D-pad: four arrow cells in a ring, up held (matches the in-game default).
+  const held = opts.held || ['move_up'];
+  const cell = PAD / 2;
+  const gap = cell * 0.06;
+  const arrows = [
+    ['move_up', 0, -1], ['move_down', 0, 1],
+    ['move_left', -1, 0], ['move_right', 1, 0],
+  ];
+  for (const [name, dx, dy] of arrows) {
+    const on = held.includes(name);
+    const ccx = cx + dx * cell * 0.5;
+    const ccy = cy + dy * cell * 0.5;
+    const r = cell * 0.5 - gap;
+    ctx.fillStyle = css(paper, on ? 0.95 : 0.5);
+    ctx.fillRect(ccx - r, ccy - r, r * 2, r * 2);
+    ctx.strokeStyle = css(ink); ctx.lineWidth = 3;
+    ctx.strokeRect(ccx - r, ccy - r, r * 2, r * 2);
+    // Arrow, pointing outward.
+    const a = cell * 0.26;
+    const tip = [ccx + dx * a, ccy + dy * a];
+    const back = [ccx - dx * a * 0.7, ccy - dy * a * 0.7];
+    const sx = -dy * a * 0.85, sy = dx * a * 0.85;
+    ctx.fillStyle = css(ink);
     ctx.beginPath();
-    ctx.moveTo(cx + dx * (RADIUS - 22), cy + dy * (RADIUS - 22));
-    ctx.lineTo(cx + dx * (RADIUS - 6), cy + dy * (RADIUS - 6));
-    ctx.stroke();
+    ctx.moveTo(tip[0], tip[1]);
+    ctx.lineTo(back[0] + sx, back[1] + sy);
+    ctx.lineTo(back[0] - sx, back[1] - sy);
+    ctx.closePath(); ctx.fill();
   }
-  // Knob, pushed forward a little as if the thumb were holding up.
-  const kx = cx + (opts.knobY || 0) * 0.55 * 1.4;
-  const ky = cy + (opts.knobY || 0);
-  ctx.fillStyle = css(paper, 0.88);
-  ctx.beginPath(); ctx.arc(kx, ky, 48, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = css(ink); ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.arc(kx, ky, 48, 0, Math.PI * 2); ctx.stroke();
-  ctx.fillStyle = css([0.18, 0.16, 0.15], 0.35);
-  ctx.beginPath(); ctx.arc(kx, ky, 48 * 0.32, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = css([1, 1, 1], 0.28); ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(cx, cy, cell * 0.34, 0, Math.PI * 2); ctx.stroke();
 
   // Right cluster: ride + pause above a wide turbo.
   const AB = 88;
@@ -517,7 +525,7 @@ paintTouchControls(pctx, { knobY: -38, turbo: false });
 pctx.fillStyle = css(INK, 0.85);
 pctx.font = '600 18px Georgia, serif';
 pctx.textAlign = 'center';
-pctx.fillText('Left stick to drive  \u00b7  TURBO holds a boost  \u00b7  Ride switches wheels', W / 2, H - 300);
+pctx.fillText('D-pad to drive  \u00b7  TURBO holds a boost  \u00b7  Ride switches wheels', W / 2, H - 300);
 fs.writeFileSync(path.join(outDir, 'touch_controls.png'), phone.toBuffer('image/png'));
 
 // 2) Silhouette demo: one block lifts to ink, the courier's outline survives.

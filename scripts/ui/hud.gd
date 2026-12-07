@@ -17,7 +17,7 @@ var _theme: Theme
 var _fade := 1.0
 
 const HINTS_DESKTOP := "WASD move   ·   Shift turbo   ·   Tab change ride   ·   wheel zoom   ·   Esc pause"
-const HINTS_TOUCH := "Left stick to drive   ·   TURBO holds a boost   ·   Ride switches wheels"
+const HINTS_TOUCH := "D-pad to drive   ·   TURBO holds a boost   ·   Ride switches wheels"
 
 const MAP_SIZE := 196.0
 ## Pad footprint, reported by the touch layer so the HUD never guesses wrong

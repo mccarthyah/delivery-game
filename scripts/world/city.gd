@@ -334,26 +334,28 @@ func bounds() -> Rect2:
 ## see *is* the area you can drive in.
 func _ground() -> void:
 	var b := bounds()
-	var outer := maxf(b.size.x, b.size.y) * 8.0 + 600.0
-	_slab("Ground", outer, -0.07, Color("7f9c74"))
-	# The playfield, inset so the hedge ring reads as its edge.
+	# The playfield is the city itself, inset so the hedge ring reads as its
+	# edge. It must be the city's own rectangle: making it square (the obvious
+	# thing, since a BoxMesh takes one span) drew a wide slab of grass off to one
+	# side of the streets, which is what put "the square" in the wrong place.
 	var inner := b.grow(-1.5)
-	_slab("Playfield", maxf(inner.size.x, inner.size.y), 0.0,
-			Color("8fae83"), Vector3(inner.get_center().x, 0, inner.get_center().y))
+	_slab("Playfield", Vector2(inner.size.x, inner.size.y), 0.0,
+			Color("8fae83"), Vector2(inner.get_center().x, inner.get_center().y))
+	# A much larger slab catches everything the camera can see past the city, so
+	# the world never ends in sky. It sits just below the playfield.
+	_slab("Ground", Vector2(b.size.x, b.size.y) * 8.0 + Vector2(600, 600), -0.07,
+			Color("7f9c74"), Vector2(b.get_center().x, b.get_center().y))
 
 
-func _slab(slab_name: String, span: float, y: float, colour: Color, at := Vector3.ZERO) -> void:
-	var b := bounds()
+## A flat slab of ground covering exactly `span`, centred on `at`.
+func _slab(slab_name: String, span: Vector2, y: float, colour: Color, at := Vector2.ZERO) -> void:
 	var mi := MeshInstance3D.new()
 	mi.name = slab_name
 	var box := BoxMesh.new()
-	box.size = Vector3(span, 0.1, span)
+	box.size = Vector3(span.x, 0.1, span.y)
 	mi.mesh = box
 	mi.material_override = Palette.mat(colour, 0.95)
-	if at == Vector3.ZERO:
-		mi.position = Vector3(b.position.x + b.size.x * 0.5, y, b.position.y + b.size.y * 0.5)
-	else:
-		mi.position = Vector3(at.x, y, at.z)
+	mi.position = Vector3(at.x, y, at.y)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
 
