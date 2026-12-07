@@ -298,11 +298,21 @@ jobs:
           GODOT_APPLE_PLATFORM_PROVISIONING_PROFILE_UUID_RELEASE: ${{ steps.profile.outputs.uuid }}
           GODOT_APPLE_PLATFORM_PROFILE_SPECIFIER_RELEASE: ${{ steps.profile.outputs.name }}
         run: |
-          godot --headless --path . --export-release "iOS" "$IOS_EXPORT_PATH" 2>&1 | tee "$RUNNER_TEMP/godot-export.log"
+          # Capture everything: Godot prints export errors to stderr, and the
+          # run log is not always downloadable, so this file is also uploaded
+          # as an artifact.
+          godot --headless --path . --export-release "iOS" "$IOS_EXPORT_PATH" > build/ios/godot-export.log 2>&1
+          rc=$?
+          cat build/ios/godot-export.log
           echo "--- exported tree ---"
           ls -la build/ios
           if [ -z "$(find build/ios -maxdepth 2 -name '*.xcodeproj' -type d)" ]; then
-            echo "::error::Godot did not produce an .xcodeproj; see the export log above."
+            # Surface the reason as annotations, which stay readable even when
+            # the log download is unavailable.
+            while IFS= read -r line; do
+              echo "::error::$line"
+            done < <(grep -aE "ERROR|error:|No export template|Cannot export|failed|Invalid|missing" build/ios/godot-export.log | head -15)
+            echo "::error::Godot did not produce an .xcodeproj (exit $rc)."
             exit 1
           fi
           # Confirm signing was really configured as manual. This is diagnostic
