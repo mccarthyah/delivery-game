@@ -25,22 +25,37 @@ A manual run defaults to a dry run on purpose: the first build on a new signing
 setup should not publish anything. The `.ipa` is kept as a workflow artifact
 either way.
 
+## Values already configured
+
+These are not secret and live in the repository:
+
+| Setting | Value | Where |
+| --- | --- | --- |
+| Team ID | `9DYUUE6Y85` | `export_presets.cfg` and the workflow |
+| Bundle identifier | `top.velocedigital.11t03` | `export_presets.cfg` |
+| Minimum iOS | `15.0` | `export_presets.cfg` (Godot 4.7.2's floor) |
+
 ## Secrets to add
 
-Add these under **Settings → Secrets and variables → Actions → New repository
-secret**. All eight are required; the workflow fails immediately with a list of
-whatever is missing.
+Only **three** signing values plus the API key are needed. Add them under
+**Settings → Secrets and variables → Actions → New repository secret**.
 
-| Secret | What it holds |
-| --- | --- |
-| `IOS_TEAM_ID` | Your 10-character Apple Developer Team ID, e.g. `ABCDE12XYZ`. Not the team name. |
-| `IOS_BUNDLE_ID` | The app's bundle identifier, e.g. `com.mccarthy.sometime`. Must match the App ID inside the provisioning profile exactly. |
-| `IOS_DIST_CERT_P12` | Base64 of a `.p12` containing the **Apple Distribution** certificate *and its private key*. |
-| `IOS_DIST_CERT_PASSWORD` | The password you set when exporting that `.p12`. |
-| `IOS_PROVISIONING_PROFILE` | Base64 of the `.mobileprovision` file. |
-| `ASC_KEY_ID` | App Store Connect API key ID (the part after `AuthKey_` in the filename). |
-| `ASC_ISSUER_ID` | The issuer UUID shown next to the key in App Store Connect. |
-| `ASC_PRIVATE_KEY` | The full text of the `AuthKey_XXXXXXXXXX.p8` file. |
+> **Secrets, not variables.** Secrets and variables are separate namespaces, and
+> a value added as a *variable* will not be found by `secrets.*`. If you already
+> added something under one of the alternative names, the workflow accepts
+> several names for each value, so no renaming is needed — see the table.
+
+| Secret | What it holds | Also accepted |
+| --- | --- | --- |
+| `IOS_DIST_CERT_P12` | Base64 of a `.p12` containing the **Apple Distribution** certificate *and its private key*. | — |
+| `IOS_DIST_CERT_PASSWORD` | The password you set when exporting that `.p12`. | — |
+| `IOS_PROVISIONING_PROFILE` | Base64 of the `.mobileprovision` file. | — |
+| API private key | The full text of `AuthKey_B9WMC98XA4.p8`, including the BEGIN/END lines. | `ASC_PRIVATE_KEY`, `APP_STORE_CONNECT_API_KEY`, `ASC_KEY_CONTENT` |
+
+The Team ID, issuer ID and key ID are already supplied (see above); the workflow
+also looks them up under `APPLE_TEAM_ID` / `APP_STORE_CONNECT_ISSUER_ID` /
+`APP_STORE_CONNECT_KEY_ID` as secrets or variables, and prints which names it
+found, so a mis-filed value is easy to spot.
 
 The Team ID is visible at
 [developer.apple.com → Membership details](https://developer.apple.com/account/#/membership).
@@ -94,7 +109,8 @@ the profile before building: it fails outright if `get-task-allow` is `true`
 
 ## What the workflow does
 
-1. Verifies the runner has Xcode and checks all eight secrets are present.
+1. Verifies the runner has Xcode and checks every required value is present,
+   listing which secret names it resolved.
 2. Installs Godot 4.7.2 for macOS and the iOS export template into
    `~/.local/share/godot/export_templates/4.7.2.stable/ios.zip`.
 3. Creates a **temporary keychain** in `$RUNNER_TEMP`, imports the `.p12`, and
@@ -157,3 +173,10 @@ filled in at build time, so no account details live in the repository.
   App Store Connect requires a 1024×1024 marketing icon; if upload complains
   about a missing icon, set `storyboard/custom_image@3x` or supply
   `application/additional_plist_content` assets.
+- `application/signature` (the legacy four-character `CFBundleSignature`) is
+  left empty deliberately. Supply one only if App Store Connect asks for it.
+- The workflow uses `xcrun altool`, which Apple has marked **deprecated in
+  favour of `--upload-package`** for uploads (`notarytool` is for macOS
+  notarization only, not iOS uploads). `altool --upload-app` still works; if it
+  ever stops, swap it for Transporter's `iTMSTransporter` or `altool
+  --upload-package`.
