@@ -30,7 +30,11 @@ func _ready() -> void:
 	_tune_city()
 	city.generate(11)
 	traffic.setup(city, 10)
-	player.warp_to(Vector3(city.pickup_spot.x + 18.0, 0.1, city.pickup_spot.y + 18.0))
+	# Spawn on the street beside the pickup, not at a fixed offset from it: a
+	# raw offset drifts off the road whenever the grid is re-anchored, and the
+	# courier ends up wedged against a building.
+	player.warp_to(city.street_point(Vector3(city.pickup_spot.x, 0, city.pickup_spot.y))
+			+ Vector3(0, 0.1, 0))
 	cam_rig.bind_city(city)
 	cam_rig.set_target(player)
 	cam_rig.set_zoom(float(GameState.settings.get("camera_zoom", 1.0)))

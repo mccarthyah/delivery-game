@@ -98,6 +98,28 @@ func _test_ground() -> void:
 		_check(pf_size.x <= b.size.x + 0.01 and pf_size.z <= b.size.y + 0.01,
 				"playfield does not spill past the map (%.1f x %.1f in %.1f x %.1f)"
 				% [pf_size.x, pf_size.z, b.size.x, b.size.y])
+		# The city is generated from the same rectangle bounds() reports. These
+		# drifted apart once: the grid counted down from the origin while
+		# bounds() claimed to be centred on it, so the playfield sat 56 units
+		# right and 49 south of the streets it was meant to underline.
+		var mn := Vector2(1e9, 1e9)
+		var mx := Vector2(-1e9, -1e9)
+		for d in city.buildings:
+			mn.x = minf(mn.x, float(d["x"]) - 3.0)
+			mx.x = maxf(mx.x, float(d["x"]) + 3.0)
+			mn.y = minf(mn.y, float(d["z"]) - 3.0)
+			mx.y = maxf(mx.y, float(d["z"]) + 3.0)
+		_check(mn.x > b.position.x - 1.0 and mx.x < b.end.x + 1.0
+				and mn.y > b.position.y - 1.0 and mx.y < b.end.y + 1.0,
+				"buildings sit inside the map bounds (%.1f..%.1f in %.1f..%.1f)"
+				% [mn.x, mx.x, b.position.x, b.end.x])
+		# And the clear delivery cells really are clear: the courier spawns there.
+		var spawn: Vector3 = city.street_point(Vector3(city.pickup_spot.x, 0, city.pickup_spot.y))
+		var blocked := false
+		for d in city.buildings:
+			if absf(spawn.x - float(d["x"])) < 4.0 and absf(spawn.z - float(d["z"])) < 4.0:
+				blocked = true
+		_check(not blocked, "the courier spawns clear of buildings")
 	scene.queue_free()
 	await process_frame
 
@@ -127,10 +149,14 @@ func _test_city() -> void:
 				blocked = true
 			x += city.CELL
 	_check(not blocked, "dropoff row is clear of buildings")
-	# Street snapping.
+	# Street snapping. Streets now step from the map's west/north edge, so check
+	# against that grid rather than against absolute multiples of CELL.
 	var snapped: Vector3 = city.street_point(Vector3(7.4, 0, 31.0))
-	var on_line := absf(snapped.x) < 0.001 or absf(fmod(snapped.x, city.CELL)) < 0.001 \
-			or absf(snapped.z) < 0.001 or absf(fmod(snapped.z, city.CELL)) < 0.001
+	var half: Vector2 = city.bounds_half()
+	var off_x: float = fposmod(snapped.x + half.x, city.CELL)
+	var off_z: float = fposmod(snapped.z + half.y, city.CELL)
+	var on_line: bool = off_x < 0.001 or off_x > float(city.CELL) - 0.001 \
+			or off_z < 0.001 or off_z > float(city.CELL) - 0.001
 	_check(on_line, "street_point snaps to a street line")
 	city.queue_free()
 	await process_frame
@@ -287,14 +313,24 @@ func _test_touch_controls() -> void:
 	# Pads must stay a sane *physical* size. A stretch canvas on a phone is much
 	# wider than the window, so a size fixed in canvas units shrinks to a
 	# quarter; this is the regression that made the controls unusable on a phone.
-	var css_k: float = minf(float(game.get_window().size.x) / size.x,
-			float(game.get_window().size.y) / size.y)
+	# Use the layer's remembered canvas->window factor: the headless harness
+	# window is 64x64, so deriving it from get_window() silently skipped every
+	# physical-size assertion below.
+	var css_k: float = touch.pixels_per_unit()
 	if css_k > 0.05:
 		var stick_css := stick.size.x * css_k
 		var ride_css: float = (touch.get_node("Root/Cluster/Ride") as Control).size.x * css_k
 		_check(stick_css >= 130.0, "stick is thumb-sized on this screen (%.0f CSS px)" % stick_css)
 		_check(stick_css <= 320.0, "stick is not absurdly large on this screen (%.0f CSS px)" % stick_css)
 		_check(ride_css >= 48.0, "action buttons meet the 48px touch target (%.0f CSS px)" % ride_css)
+		# The D-pad must read as four separate buttons, not one grey block. That
+		# means a real gutter between cells and a glyph that does not fill them.
+		var cell_css := stick.size.x * 0.5 * css_k
+		var gutter := cell_css * (1.0 - float(touch.DPAD_FILL))
+		_check(gutter >= 12.0, "D-pad buttons are separated (%.0f CSS px gutter)" % gutter)
+		_check(cell_css * float(touch.DPAD_FILL) >= 56.0,
+				"each D-pad button is a real target (%.0f CSS px)" % (cell_css * float(touch.DPAD_FILL)))
+		_check(ride_css >= 60.0, "action buttons are comfortably tappable (%.0f CSS px)" % ride_css)
 
 	var centre := stick.global_position + stick.size * 0.5
 	_check(centre.x < size.x * 0.25 and centre.y > size.y * 0.7,
@@ -394,7 +430,9 @@ func _test_touch_controls() -> void:
 	for i in 20:
 		await physics_frame
 	Input.action_release("move_up")
-	_check(game.player.global_position.distance_to(before_move) < 0.01, "courier holds still while paused")
+	_check(game.player.global_position.distance_to(before_move) < 0.01,
+			"courier holds still while paused (paused=%s input=%s moved=%.3f)" % [
+			game.paused, game.player.input_enabled, game.player.global_position.distance_to(before_move)])
 	game._toggle_pause()
 
 	# Pinch: two fingers apart on the city zoom the camera out. Start from a

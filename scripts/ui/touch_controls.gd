@@ -181,10 +181,19 @@ func _ready() -> void:
 const PAD_SCREEN_SHARE := 0.42
 const MIN_PIXELS_PER_UNIT := 0.05
 const MAX_SCALE_LIMIT := 2.6
-## Smallest comfortable touch target, in window pixels.
-const MIN_TARGET_PX := 48.0
+## Comfortable touch target, in window pixels. 48 is the hard accessibility
+## floor; aiming at 64 gives a thumb something to hit without looking, which is
+## what "the buttons are too small" actually means.
+const MIN_TARGET_PX := 64.0
 ## Canvas units -> window pixels, remembered for the layout.
 var _per_unit := 1.0
+
+
+## Canvas units -> real screen pixels. Exposed for the tests, which run in a
+## 64x64 headless window and cannot otherwise assert anything about physical
+## size.
+func pixels_per_unit() -> float:
+	return _per_unit
 const MAX_STICK := 304.0   # design diameter (STICK_RADIUS * 2 * 1.15) in px
 
 
@@ -207,7 +216,7 @@ func _apply_scale() -> void:
 	# the canvas width or the stick and the buttons collide on a narrow phone.
 	# On a 390px phone the canvas is ~7.3x wider than tall, and this is what
 	# actually limits the size.
-	var want_scale_fit := minf(want / (STICK_RADIUS * 2.0 * per_unit), vis.x / 2.6 / (STICK_RADIUS * 2.0))
+	var want_scale_fit := minf(want / (STICK_RADIUS * 2.0 * per_unit), vis.x / 2.35 / (STICK_RADIUS * 2.0))
 	var want_scale := want_scale_fit
 	# A phone is ~0.24 window px per canvas unit; a desktop is ~1. Anything far
 	# below that is a broken measurement, not a very small phone.
@@ -570,7 +579,10 @@ func dpad_dirs(pos: Vector2) -> Dictionary:
 
 ## The D-pad needs no dead zone in the analogue sense; this is just the size of
 ## the neutral centre so a touch right on the middle does not jitter.
-const D_PAD_EDGE := 0.18
+const D_PAD_EDGE := 0.22
+## How much of its cell each D-pad button fills. Below ~0.8 the four read as one
+## block; at 1.0 they touch and look like a single square.
+const DPAD_FILL := 0.76
 
 
 func _update_stick(pos: Vector2) -> void:
@@ -698,28 +710,29 @@ func _draw_stick_base() -> void:
 ## hit test uses, so what you see is exactly what you can press - including the
 ## corner seams that give diagonals.
 func _draw_dpad(b: Control) -> void:
-	var box := Rect2(Vector2.ZERO, b.size)
-	var c := box.size * 0.5
-	var cell := box.size.x * 0.5
-	var gap := cell * 0.06
-	var lit := Color(0.96, 0.93, 0.85, 0.95)
-	var dim := Color(0.96, 0.93, 0.85, 0.5)
+	var c := b.size * 0.5
+	var cell := b.size.x * 0.5
+	var lit := Color(1.0, 0.97, 0.88, 1.0)
+	var dim := Color(0.96, 0.93, 0.85, 0.72)
 	for d in [["move_up", Vector2(0, -1)], ["move_down", Vector2(0, 1)],
 			["move_left", Vector2(-1, 0)], ["move_right", Vector2(1, 0)]]:
 		var dir: Vector2 = d[1]
 		var on: bool = _dpad.get(d[0], false)
 		var centre := c + dir * cell * 0.5
-		var r := Rect2(centre - Vector2.ONE * (cell * 0.5 - gap), Vector2.ONE * (cell - gap * 2.0))
+		# Four separate squares with a clear gutter between them. Sharing the
+		# pad square with a hairline gap made one grey blob that read as a
+		# joystick base rather than four buttons.
+		var half := cell * 0.5 * DPAD_FILL
+		var r := Rect2(centre - Vector2.ONE * half, Vector2.ONE * half * 2.0)
 		b.draw_rect(r, lit if on else dim, true)
-		b.draw_rect(r, UITheme.INK, false, 3.0)
-		# Arrow, pointing outward.
-		var a := cell * 0.26
+		b.draw_rect(r, UITheme.INK, false, 4.0 * _scale)
+		# Arrow, filling most of the cell so it is legible at arm's length.
+		var a := cell * 0.19
 		var tip := centre + dir * a
-		var back := centre - dir * a * 0.7
-		var side := Vector2(-dir.y, dir.x) * a * 0.85
+		var back := centre - dir * a * 0.72
+		var side := Vector2(-dir.y, dir.x) * a * 0.92
 		b.draw_colored_polygon(PackedVector2Array([tip, back + side, back - side]),
 				UITheme.INK)
-	b.draw_arc(c, cell * 0.34, 0.0, TAU, 24, Color(1, 1, 1, 0.28), 3.0, true)
 
 
 func _draw_knob() -> void:

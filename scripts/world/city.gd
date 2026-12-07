@@ -35,8 +35,10 @@ const PALETTE_ROOFS := [
 @export var building_cap: int = 96
 
 ## Pickup and dropoff, in world units aligned to street crossings.
-var pickup_spot := Vector2(-CELL, -CELL)
-var dropoff_spot := Vector2(CELL * 2.0, -CELL)
+## Pickup and dropoff sit just off the streets bounding the clear delivery-loop
+## cells (0,0)-(2,0) and (3,1). Derived from the grid below so they move with it.
+var pickup_spot := Vector2.ZERO
+var dropoff_spot := Vector2.ZERO
 
 var _built := false
 ## Registry consumed by the camera rig (silhouettes) and traffic.
@@ -60,12 +62,19 @@ func generate(seed_value: int = 11) -> void:
 	# coherent block of city rather than ribbons trailing into empty grass.
 	var span_x := CELL * (north_south_roads - 1) + CELL + STREET
 	var span_z := CELL * (east_west_roads - 1) + CELL + STREET
-	var mid_x := -(CELL * (north_south_roads - 1)) * 0.5
-	var mid_z := -(CELL * (east_west_roads - 1)) * 0.5
-	for x in _streets(north_south_roads):
-		_road(Vector3(x, 0, mid_z), Vector3(0, 0, 1), span_z, STREET)
-	for z in _streets(east_west_roads):
-		_road(Vector3(mid_x, 0, z), Vector3(1, 0, 0), span_x, STREET)
+	# Every street line is placed relative to the map's west/north edge, so the
+	# generated city and `bounds()` describe the same rectangle. They used to
+	# disagree: `_streets` counted down from 0 while `bounds()` claimed to be
+	# centred on the origin, so the playfield slab sat 56 units right and
+	# 49 units south of the streets it was meant to underline.
+	var west := -bounds_half().x
+	var north := -bounds_half().y
+	var mid_x := west + span_x * 0.5
+	var mid_z := north + span_z * 0.5
+	for i in north_south_roads:
+		_road(Vector3(west + CELL * i, 0, mid_z), Vector3(0, 0, 1), span_z, STREET)
+	for i in east_west_roads:
+		_road(Vector3(mid_x, 0, north + CELL * i), Vector3(1, 0, 0), span_x, STREET)
 
 	# Keep the delivery loop (south -> west -> east) clear of buildings.
 	var park := Vector2i(4, 4)
@@ -87,6 +96,12 @@ func generate(seed_value: int = 11) -> void:
 			build_block(_cell_centre(c, r), rng)
 			built += 1
 
+	# Show it: the pickup is on the north street beside cell (0,0), the dropoff
+	# on the north street beside cell (2,0)-ish, keeping the old feel of "just
+	# ahead of you" without depending on a coordinate system that has moved.
+	var half := bounds_half()
+	pickup_spot = Vector2(-half.x + CELL * 0.5, -half.y)
+	dropoff_spot = Vector2(-half.x + CELL * 2.5, -half.y)
 	_plaza(Vector3(pickup_spot.x, 0, pickup_spot.y))
 	_plaza(Vector3(dropoff_spot.x, 0, dropoff_spot.y))
 	_ground()
@@ -107,7 +122,16 @@ func _streets(n: int) -> Array[float]:
 
 
 func _cell_centre(c: int, r: int) -> Vector3:
-	return Vector3(-CELL * (c + 0.5), 0.0, -CELL * (r + 0.5))
+	var half := bounds_half()
+	return Vector3(-half.x + CELL * (c + 0.5), 0.0, -half.y + CELL * (r + 0.5))
+
+
+## Half the map's footprint, in world units. One definition, used by the layout
+## and by bounds() so they cannot drift apart.
+func bounds_half() -> Vector2:
+	var half_x := CELL * (north_south_roads - 1) * 0.5 + CELL * 0.5 + STREET * 0.5
+	var half_z := CELL * (east_west_roads - 1) * 0.5 + CELL * 0.5 + STREET * 0.5
+	return Vector2(half_x, half_z)
 
 
 # --- geometry ----------------------------------------------------------------
@@ -321,9 +345,8 @@ func _marker(label: String, world_pos: Vector2, colour: Color) -> void:
 ## The playable rectangle: the road grid plus half a cell of kerb, centred on
 ## the grid so the camera framing is symmetric.
 func bounds() -> Rect2:
-	var half_x := CELL * (north_south_roads - 1) * 0.5 + CELL * 0.5 + STREET * 0.5
-	var half_z := CELL * (east_west_roads - 1) * 0.5 + CELL * 0.5 + STREET * 0.5
-	return Rect2(Vector2(-half_x, -half_z), Vector2(half_x * 2.0, half_z * 2.0))
+	var half := bounds_half()
+	return Rect2(-half, half * 2.0)
 
 
 ## A low hedge ring marks the edge of the delivered area, with full-height
@@ -439,10 +462,12 @@ func _park_colliders() -> void:
 
 ## Snaps a world position onto the nearest street centre line.
 func street_point(p: Vector3) -> Vector3:
+	var half := bounds_half()
 	var x := p.x
 	var z := p.z
-	var near_x := roundf(x / CELL) * CELL
-	var near_z := roundf(z / CELL) * CELL
+	# Streets sit on CELL-wide steps from the map's west/north edge.
+	var near_x := -half.x + roundf((x + half.x) / CELL) * CELL
+	var near_z := -half.y + roundf((z + half.y) / CELL) * CELL
 	if absf(x - near_x) <= absf(z - near_z):
 		x = near_x
 	else:
