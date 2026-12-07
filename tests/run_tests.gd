@@ -367,7 +367,7 @@ func _test_touch_controls() -> void:
 	await process_frame
 	var touch = game.get_node_or_null("TouchControls")
 	_check(touch != null, "touch controls appear when enabled")
-	_check(game.hud.hints.text.contains("D-pad"), "hud switches to touch hints")
+	_check(game.hud.hints.text.contains("Stick"), "hud switches to touch hints")
 	# A toast must land inside the header. At the old offset the first line fell
 	# just past the header on a phone and floated over the game view, reading as
 	# a duplicate objective.
@@ -391,6 +391,20 @@ func _test_touch_controls() -> void:
 			if Rect2(a.global_position, a.size).intersects(Rect2(b.global_position, b.size)):
 				overlap += "%s/%s " % [buttons[i], buttons[j]]
 	_check(overlap == "", "touch buttons do not overlap (%s)" % overlap)
+	# The right-hand pad is a disc; every button must sit inside its rim, or the
+	# pad looks like it spilled out of the circle it is drawn in.
+	var disc_node: Control = touch.get_node("Root/Cluster")
+	var disc_r: float = minf(disc_node.size.x, disc_node.size.y) * 0.5
+	# Distance from the *disc centre*, not from the cluster's origin: the buttons
+	# are placed around the middle of the box, which is not (0, 0).
+	var disc_mid: Vector2 = disc_node.global_position + disc_node.size * 0.5
+	var outside := ""
+	for n in buttons:
+		var c: Control = touch.get_node("Root/Cluster/" + n)
+		var ctr: Vector2 = c.get_global_rect().get_center()
+		if ctr.distance_to(disc_mid) + c.size.x * 0.5 > disc_r + 0.5:
+			outside += n + " "
+	_check(outside == "", "buttons stay inside the right-hand disc (%s)" % outside)
 
 	# The stick must sit in the bottom-left quadrant and the cluster in the
 	# bottom-right, clear of each other, at whatever the viewport is.
@@ -408,7 +422,12 @@ func _test_touch_controls() -> void:
 		var stick_css := stick.size.x * css_k
 		var ride_css: float = (touch.get_node("Root/Cluster/Ride") as Control).size.x * css_k
 		_check(stick_css >= 130.0, "stick is thumb-sized on this screen (%.0f CSS px)" % stick_css)
-		_check(stick_css <= 320.0, "stick is not absurdly large on this screen (%.0f CSS px)" % stick_css)
+		# The stick replaced the D-pad and is deliberately the dominant control on
+		# the left, so the old 320 cap (sized for the 260-unit D-pad) is gone.
+		# Bound it by the screen instead: a quarter of the short side is already
+		# generous, and anything past half would eat the play area.
+		_check(stick_css <= minf(size.x, size.y) * 0.5,
+			"stick leaves at least half the short side free (%.0f CSS px)" % stick_css)
 		_check(ride_css >= 48.0, "action buttons meet the 48px touch target (%.0f CSS px)" % ride_css)
 		# The D-pad must be four separate buttons. The first version drew four
 		# boxes offset by half a cell each, which overlapped by a quarter of a

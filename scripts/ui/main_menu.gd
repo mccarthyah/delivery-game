@@ -393,7 +393,7 @@ func _show_help() -> void:
 			["01  COLLECT", "Head to the teal P ring. Parcels load automatically when you get close."],
 			["02  DELIVER", "Reach the terracotta D ring to get paid. Your next route appears after each delivery."],
 			["03  UPGRADE", "Keep earning to unlock the car, drone and semi. Switch rides with Tab or the Ride button."],
-			["ON A TOUCHSCREEN", "Use the left D-pad to steer. Hold TURBO to boost. Pinch with two fingers to zoom."],
+			["ON A TOUCHSCREEN", "Use the left stick to steer. Hold TURBO to boost. Pinch with two fingers to zoom."],
 			["WITH A KEYBOARD", "WASD or arrows to move. Shift boosts powered rides. Mouse wheel zooms. Esc pauses."],
 			["YOUR WORKING DAY", "Free play has no time limit. Enable the timed day for a short shift; choose its length in Settings."],
 		]:
