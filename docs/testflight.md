@@ -199,24 +199,23 @@ The published game at https://mccarthyah.github.io/delivery-game/ is produced by
 `export_presets.cfg`. There is no hand-written web version of the game: the only
 hand-written web file is `web/index.html`, the custom HTML shell that draws the
 load screen around the canvas. `tests/run_tests.gd::_test_html5_export_profile`
-pins all of that — the preset's name (the `--export-release` argument), the shell
-path, and single-threaded export.
+pins the preset's name (the literal `--export-release` argument), the shell path,
+single-threaded export, and the base renderer.
 
-Things that have actually caused the browser and the iOS build to diverge, and
-the rules that follow from them:
+Facts about the web target worth knowing before changing anything:
 
 - **The renderer is not a free choice on web.** Godot 4 can only target WebGL 2.0
   in the browser, via the Compatibility rendering method. Forward+ and Mobile
-  cannot run on the web at all — this is not a setting, Web GPU has no support in
-  Godot yet. So a `glow_enabled` / SSAO / volumetric-fog effect configured under
-  Forward+ will simply be absent in the browser, and `world_env.gd` must gate
-  those on `RenderingServer.get_current_rendering_method()` rather than assume
-  they exist.
+  cannot run on the web at all - this is not a setting, and Godot has no WebGPU
+  support yet. Effects that need a Forward-class renderer (SSAO, volumetric fog,
+  SDFGI, SSR) are therefore unavailable in the browser. `world_env.gd` already
+  gates SSAO on `get_current_rendering_method()` for exactly this reason; any
+  future post-processing has to do the same rather than assume it will draw.
 - **Feature tags resolve differently per platform.** `rendering/renderer/rendering_method`
-  is the base; `.web` and `.mobile` are overrides that only apply on those
-  platforms. A key present for one tag and absent for the other is how iOS ended
-  up on `gl_compatibility` while the project's default was `forward_plus`.
-  `_test_platform_parity` asserts neither platform falls back to Compatibility.
+  is the base setting; `.web` and `.mobile` are per-platform overrides that apply
+  only on that platform. A key set for one tag and absent for the other means the
+  two builds resolve different renderers from the same project file - worth
+  checking whenever a change is meant to affect both.
 - **Threaded exports need headers GitHub Pages cannot send.** `variant/thread_support`
   must stay `false`, or the published page fails with "SharedArrayBuffer is not
-  defined". The test asserts this.
+  defined". This is asserted by the test above.
