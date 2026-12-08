@@ -28,13 +28,6 @@ const TIERS := {
 ## Delivery pay multiplier by tier (semis pay more per run).
 const PAY_MULT := [0.75, 1.0, 1.3, 1.6, 2.1]
 
-## How fast the courier may swing towards its direction of travel, in radians per
-## second, and how quickly the remaining error decays. Between them a 180-degree
-## reversal takes about a fifth of a second instead of a single frame, so a
-## slide-and-release reads as a pivot rather than a mirror flip.
-const TURN_RATE := 14.0
-const TURN_SMOOTH := 9.0
-
 var tier: int = 1
 var speed := 20.0
 ## Held still by the pause menu. Distinct from `input_enabled`, which is about
@@ -137,29 +130,13 @@ func _physics_process(delta: float) -> void:
 	var planar := Vector2(velocity.x, velocity.z)
 	if planar.length() > 0.5:
 		var f := Vector3(velocity.x, 0.0, velocity.z).normalized()
-		# Turn towards travel along the shorter arc, at a bounded rate.
-		#
-		# This used to snap `facing` straight to `f` whenever the two disagreed
-		# by more than about 126 degrees (`facing.dot(f) < -0.6`). Sliding and
-		# then pushing back home crosses that threshold in one step, so the
-		# courier span 180 degrees between two frames - on iOS, which renders the
-		# slide-out more slowly than the browser, that read as the character
-		# suddenly flipping left/right as it returned to a run.
-		#
-		# Turns are now rate-limited and the remaining error decays with a
-		# frame-rate independent factor, so a reversal is a quick but smooth
-		# pivot and a slow frame cannot make it jump further than a fast one.
-		var yaw := atan2(facing.x, facing.z)
-		var want := atan2(f.x, f.z)
-		var diff := angle_difference(yaw, want)
-		var step := clampf(diff, -TURN_RATE * delta, TURN_RATE * delta)
-		yaw = wrapf(yaw + step, -PI, PI)
-		var residual := angle_difference(yaw, want)
-		yaw = wrapf(yaw + residual * (1.0 - exp(-TURN_SMOOTH * delta)), -PI, PI)
-		facing = Vector3(sin(yaw), 0.0, cos(yaw))
-		visual.rotation.y = yaw
+		if facing.dot(f) < -0.6:
+			facing = f
+		else:
+			facing = facing.lerp(f, clampf(delta * 11.0, 0.0, 1.0)).normalized()
+		visual.rotation.y = atan2(facing.x, facing.z)
 		if tier == 4:
-			_shape.rotation.y = yaw
+			_shape.rotation.y = visual.rotation.y
 
 	_anim += delta * (1.5 + planar.length() * 0.15)
 	var bob := 0.0
