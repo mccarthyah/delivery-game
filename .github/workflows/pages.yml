@@ -86,10 +86,15 @@ jobs:
           cat dist/version.txt
           ls -lh dist
 
+      # Retention is deliberately short. These are build outputs of a commit
+      # that is already in git and already deployed, so keeping them for the 90
+      # day default only accumulates storage: 98 artifacts / 1.06 GB accumulated
+      # in three days before this was capped.
       - uses: actions/upload-artifact@v4
         with:
           name: web-build
           path: dist/
+          retention-days: 7
 
   deploy:
     name: Deploy to Pages
@@ -106,6 +111,7 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
+          retention-days: 1
 
       # deploy-pages reads the artifact through the artifacts API, which is
       # eventually consistent: this step has failed with "No artifacts named
