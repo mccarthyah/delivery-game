@@ -4,7 +4,7 @@
 set -e
 cd "$(dirname "$0")/.."
 mkdir -p build/web
-./tools/godot --headless --path . --export-release "Web" build/web/index.html
+./tools/godot --headless --path . --export-release "HTML5" build/web/index.html
 # 4.7.x extracts the template under its original name; rename it back.
 for f in build/web/index.*template_release*; do
 	[ -e "$f" ] || continue

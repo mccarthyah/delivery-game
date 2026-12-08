@@ -44,6 +44,7 @@ func _init() -> void:
 	_test_project_icon()
 	_test_platform_parity()
 	_test_reversal_is_a_pivot_not_a_flip()
+	_test_html5_export_profile()
 	_restore_state()
 	print("=== %d checks, %d failures ===" % [checks, failures])
 	quit(1 if failures > 0 else 0)
@@ -147,6 +148,49 @@ func _test_reversal_is_a_pivot_not_a_flip() -> void:
 	var spread: float = float(settles.max() - settles.min())
 	_check(spread < 0.05,
 			"reversal takes the same time at 30/60/120 fps (spread %.3f s)" % spread)
+
+
+## The web build is the Godot HTML5 export and nothing else, so the export preset
+## is load-bearing: if it is renamed, retargeted, or made to use a different HTML
+## shell, the published game stops being the thing the editor runs. Pin the parts
+## that have actually mattered.
+func _test_html5_export_profile() -> void:
+	var cfg := ConfigFile.new()
+	var err := cfg.load("res://export_presets.cfg")
+	_check(err == OK, "export_presets.cfg loads (%s)" % error_string(err))
+	if err != OK:
+		return
+	# Find the Web-platform preset by platform, not by name, so a rename is
+	# reported as a rename rather than as a missing preset.
+	var web_section := ""
+	var section_names: Array[String] = []
+	for section in cfg.get_sections():
+		if not section.begins_with("preset.") or section.ends_with(".options"):
+			continue
+		section_names.append(section)
+		if str(cfg.get_value(section, "platform", "")) == "Web":
+			web_section = section
+	_check(web_section != "", "a Web (HTML5) export preset exists")
+	if web_section == "":
+		return
+	var preset_name := str(cfg.get_value(web_section, "name", ""))
+	_check(preset_name == "HTML5",
+			"the HTML5 preset keeps its name, so --export-release \"HTML5\" resolves (is %s)"
+					% preset_name)
+	# The custom HTML shell is the load screen; without it the export silently
+	# falls back to the stock Godot page.
+	_check(str(cfg.get_value(web_section + ".options", "html/custom_html_shell", ""))
+					== "res://web/index.html",
+			"the HTML5 preset uses the project's own HTML shell")
+	# Threaded exports need COOP/COEP headers that GitHub Pages cannot set, so the
+	# published build must stay single-threaded.
+	_check(bool(cfg.get_value(web_section + ".options", "variant/thread_support", true)) == false,
+			"the HTML5 export stays single-threaded (no SharedArrayBuffer needed)")
+	# Web is WebGL2/Compatibility: the other renderers cannot run in a browser.
+	# If this ever stops being true the web build silently differs from the editor.
+	_check(str(ProjectSettings.get_setting("rendering/renderer/rendering_method", ""))
+					== "forward_plus",
+			"the base renderer is still the one the editor uses")
 
 
 # --- progression -------------------------------------------------------------

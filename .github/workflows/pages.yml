@@ -70,7 +70,7 @@ jobs:
       - name: Export web build
         run: |
           mkdir -p dist
-          ./godot --headless --path . --export-release "Web" dist/index.html
+          ./godot --headless --path . --export-release "HTML5" dist/index.html
           # 4.7.x names extracted template files index.web.template_release.*;
           # older exports use index.template_release.*. Normalise both back to
           # the names the HTML shell references (index.js, index.wasm, ...).
