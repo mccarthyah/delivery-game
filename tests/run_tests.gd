@@ -43,6 +43,7 @@ func _init() -> void:
 	await _test_touch_controls()
 	_test_project_icon()
 	_test_html5_export_profile()
+	await _test_camera_views()
 	_restore_state()
 	print("=== %d checks, %d failures ===" % [checks, failures])
 	quit(1 if failures > 0 else 0)
@@ -106,6 +107,105 @@ func _test_html5_export_profile() -> void:
 	_check(str(ProjectSettings.get_setting("rendering/renderer/rendering_method", ""))
 					== "forward_plus",
 			"the base renderer is still the one the editor uses")
+
+
+## The camera has two rigid views. Rigid matters: the silhouette rule derives its
+## northward footprint extension from the camera's own pitch, so a view that
+## rotated would silently lift the wrong buildings. These checks pin the parts of
+## that relationship that are easy to break while tuning the offset.
+func _test_camera_views() -> void:
+	print("-- camera views")
+	var game = load("res://scenes/game.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	await process_frame
+	var rig = game.cam_rig
+	var gs = root.get_node_or_null("GameState")
+	var saved_view := String(gs.settings.get("camera_view", "top")) if gs != null else "top"
+
+	_check(rig.view() == "top", "the game starts in the top view (%s)" % rig.view())
+	var top_size: float = rig.camera.size
+
+	rig.set_view("close")
+	_check(rig.view() == "close", "the close view can be selected")
+	_check(rig.camera.position.is_equal_approx(rig.VIEW_OFFSETS["close"]),
+			"the camera moves to the close offset (%s)" % rig.camera.position)
+	# The whole point of the close view: lower than the top one, and nearer.
+	_check(rig.VIEW_OFFSETS["close"].y < rig.VIEW_OFFSETS["top"].y,
+			"close sits lower than top (%.1f vs %.1f)" % [
+				rig.VIEW_OFFSETS["close"].y, rig.VIEW_OFFSETS["top"].y])
+	_check(rig.VIEW_OFFSETS["close"].z > rig.VIEW_OFFSETS["top"].z,
+			"close sits further back than top (%.1f vs %.1f)" % [
+				rig.VIEW_OFFSETS["close"].z, rig.VIEW_OFFSETS["top"].z])
+
+	# Both views must stay on the same axis. If either ever gains an x offset the
+	# camera is no longer looking straight down +Z, the silhouette rule is wrong,
+	# and buildings will lift that are not actually in the way.
+	for name in rig.VIEW_OFFSETS.keys():
+		var off: Vector3 = rig.VIEW_OFFSETS[name]
+		_check(is_zero_approx(off.x),
+				"view '%s' looks straight down +Z (x offset %.2f)" % [name, off.x])
+
+	# The bottom of the frame has to still reach the ground in front of the
+	# camera. Push the pitch too low and the bottom edge lands behind it, which
+	# shows as sky under the world at the near edge.
+	for name in rig.VIEW_OFFSETS.keys():
+		var off: Vector3 = rig.VIEW_OFFSETS[name]
+		var size: float = float(rig.VIEW_SIZES[name])
+		var cam_y := off.y + 1.4
+		var pitch := atan2(off.y, off.z)
+		var vz := cos(pitch)
+		var vy := -sin(pitch)
+		var uy := cos(pitch)
+		var oy := cam_y - uy * size * 0.5
+		var t := -oy / vy
+		var hit := vz * t
+		_check(hit > 0.0, "view '%s' keeps the ground under the near edge (%.2f)" % [name, hit])
+
+	# Silhouette behaviour must follow the active pitch, not the constant.
+	rig.set_view("top")
+	var top_ratio: float = rig._offset.z / rig._offset.y
+	rig.set_view("close")
+	var close_ratio: float = rig._offset.z / rig._offset.y
+	_check(not is_equal_approx(top_ratio, close_ratio),
+			"the silhouette ratio changes with the view (%.3f vs %.3f)" % [top_ratio, close_ratio])
+	# A shallower camera sees further north behind a building, so its projected
+	# footprint must be longer, not shorter.
+	_check(close_ratio > top_ratio,
+			"the lower view projects buildings further north (%.3f > %.3f)" % [
+				close_ratio, top_ratio])
+
+	# The menu has to offer the view, or the setting is unreachable in game.
+	var menu = load("res://scenes/main_menu.tscn").instantiate()
+	root.add_child(menu)
+	await process_frame
+	await process_frame
+	# The settings column is built on demand, so the row only exists once the
+	# panel has been opened - testing before this looked like a missing feature.
+	menu._show_settings()
+	await process_frame
+	await process_frame
+	var offered := false
+	for n in menu.find_children("*", "OptionButton", true, false):
+		for i in n.item_count:
+			# `str()` not `String()`: metadata here is a mix of null, ints from
+			# the duration row and strings from the others, and String() raises
+			# on the ones it cannot convert.
+			if str(n.get_item_metadata(i)) == "close":
+				offered = true
+	_check(offered, "the menu offers the close view")
+	menu.queue_free()
+
+	# Unknown names must not leave the rig in an unusable state.
+	rig.set_view("nonsense")
+	_check(rig.view() == "top", "an unknown view falls back to top (%s)" % rig.view())
+
+	if gs != null:
+		gs.settings["camera_view"] = saved_view
+	rig.set_view(saved_view)
+	game.cam_rig.set_process(true)
+	game.queue_free()
+	await process_frame
 
 
 # --- progression -------------------------------------------------------------
@@ -302,7 +402,10 @@ func _test_game_scene() -> void:
 	player.warp_to(Vector3(float(tall["x"]), 0.1, float(tall["z"]) - float(tall["d"]) * 0.5 - 0.5))
 	game.cam_rig.set_process(false)
 	game.cam_rig.global_position = Vector3(float(tall["x"]), 0, float(tall["z"]) + 30.0)
-	game.cam_rig.camera.global_position = game.cam_rig.global_position + game.cam_rig.CAM_OFFSET
+	# Use the rig's active offset, not the CAM_OFFSET constant: a saved "close"
+	# view would otherwise position the camera for the top view and the
+	# silhouette assertion would fail for a reason unrelated to silhouettes.
+	game.cam_rig.camera.global_position = game.cam_rig.global_position + game.cam_rig._offset
 	game.cam_rig._refresh_silhouettes()
 	_check(game.cam_rig.lift_count() > 0, "camera lifts buildings between it and the courier")
 	# Triggering the rig's signal must flip the courier to a flat ink overlay.
