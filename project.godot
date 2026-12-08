@@ -90,11 +90,7 @@ zoom_out={
 
 [rendering]
 
-# The Mobile renderer, not Compatibility. Compatibility cannot draw Environment
-# glow at all, so every bloom effect was silently dropped on iOS while the web
-# build (which uses the base forward_plus) kept it - the "lost the glow" report.
-# Mobile is a Forward-class renderer and does support glow and SSAO.
-renderer/rendering_method.mobile="mobile"
+renderer/rendering_method.mobile="gl_compatibility"
 textures/vram_compression/import_etc2_astc=true
 anti_aliasing/quality/msaa_3d=1
 environment/defaults/default_clear_color=Color(0.909804, 0.866667, 0.752941, 1)
