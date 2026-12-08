@@ -191,3 +191,32 @@ filled in at build time, so no account details live in the repository.
   notarization only, not iOS uploads). `altool --upload-app` still works; if it
   ever stops, swap it for Transporter's `iTMSTransporter` or `altool
   --upload-package`.
+
+## The web build is the HTML5 export, and nothing else
+
+The published game at https://mccarthyah.github.io/delivery-game/ is produced by
+`./godot --export-release "HTML5"`, using the `HTML5` preset in
+`export_presets.cfg`. There is no hand-written web version of the game: the only
+hand-written web file is `web/index.html`, the custom HTML shell that draws the
+load screen around the canvas. `tests/run_tests.gd::_test_html5_export_profile`
+pins all of that — the preset's name (the `--export-release` argument), the shell
+path, and single-threaded export.
+
+Things that have actually caused the browser and the iOS build to diverge, and
+the rules that follow from them:
+
+- **The renderer is not a free choice on web.** Godot 4 can only target WebGL 2.0
+  in the browser, via the Compatibility rendering method. Forward+ and Mobile
+  cannot run on the web at all — this is not a setting, Web GPU has no support in
+  Godot yet. So a `glow_enabled` / SSAO / volumetric-fog effect configured under
+  Forward+ will simply be absent in the browser, and `world_env.gd` must gate
+  those on `RenderingServer.get_current_rendering_method()` rather than assume
+  they exist.
+- **Feature tags resolve differently per platform.** `rendering/renderer/rendering_method`
+  is the base; `.web` and `.mobile` are overrides that only apply on those
+  platforms. A key present for one tag and absent for the other is how iOS ended
+  up on `gl_compatibility` while the project's default was `forward_plus`.
+  `_test_platform_parity` asserts neither platform falls back to Compatibility.
+- **Threaded exports need headers GitHub Pages cannot send.** `variant/thread_support`
+  must stay `false`, or the published page fails with "SharedArrayBuffer is not
+  defined". The test asserts this.
