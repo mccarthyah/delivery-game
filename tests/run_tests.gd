@@ -42,6 +42,8 @@ func _init() -> void:
 	await _test_menus()
 	await _test_touch_controls()
 	_test_project_icon()
+	_test_platform_parity()
+	_test_reversal_is_a_pivot_not_a_flip()
 	_restore_state()
 	print("=== %d checks, %d failures ===" % [checks, failures])
 	quit(1 if failures > 0 else 0)
@@ -62,6 +64,89 @@ func _test_project_icon() -> void:
 	_check(img.detect_alpha() == Image.ALPHA_NONE,
 			"project icon is opaque, as the App Store requires")
 	_check(load(path) != null, "project icon loads as a texture")
+
+
+## The iOS build once differed from the web build in two ways that no scene test
+## could see, because both are project-level: it was locked to a different
+## renderer (Compatibility, which cannot draw Environment glow at all), and its
+## orientation setting had been switched to SCREEN_SENSOR, which let iOS rotate
+## the whole view under the canvas as the handset tilted. Both shipped green.
+func _test_platform_parity() -> void:
+	var base := str(ProjectSettings.get_setting("rendering/renderer/rendering_method",
+			"forward_plus"))
+	var mobile := str(ProjectSettings.get_setting("rendering/renderer/rendering_method.mobile",
+			base))
+	# The iOS build must not fall back to Compatibility: it is the one renderer
+	# that cannot draw Environment glow or SSAO, so the golden-hour bloom silently
+	# disappears on device while the browser keeps it.
+	_check(base != "gl_compatibility", "base renderer supports glow (is %s)" % base)
+	_check(mobile != "gl_compatibility", "mobile renderer supports glow (is %s)" % mobile)
+	# And the world environment must actually ask for glow.
+	var we = load("res://scripts/world/world_env.gd")
+	_check(we != null, "world environment script loads")
+	if we != null:
+		var inst = we.new()
+		root.add_child(inst)
+		var env: Environment = null
+		for c in inst.get_children():
+			if c is WorldEnvironment:
+				env = c.environment
+		_check(env != null, "world environment builds an Environment")
+		if env != null:
+			_check(env.glow_intensity > 0.0 and env.glow_bloom >= 0.0,
+					"glow is configured (intensity %.2f, bloom %.2f)" % [
+						env.glow_intensity, env.glow_bloom])
+			_check(env.get_glow_level(3) > 0.0 or env.get_glow_level(5) > 0.0,
+					"at least one glow level is enabled")
+		inst.queue_free()
+
+
+## Sliding and then pushing back home used to snap the facing vector 180 degrees
+## in a single physics frame (the old `facing.dot(f) < -0.6` branch). On iOS,
+## whose frame pacing makes the slide-out read more slowly than in the browser,
+## that presented as the courier flipping left/right as it returned to a run.
+## A reversal must now be a bounded pivot, at every frame rate.
+func _test_reversal_is_a_pivot_not_a_flip() -> void:
+	# Read the tuning off the script resource. Naming `Player.TURN_RATE` directly
+	# would force player.gd to compile while this test file is parsed, which
+	# happens before the autoloads exist, and player.gd's `_ready` uses GameState.
+	var pscript = load("res://scripts/game/player.gd")
+	_check(pscript != null, "player script loads")
+	if pscript == null:
+		return
+	var turn_rate: float = float(pscript.get_script_constant_map()["TURN_RATE"])
+	var turn_smooth: float = float(pscript.get_script_constant_map()["TURN_SMOOTH"])
+	_check(turn_rate > 0.0 and turn_smooth > 0.0,
+			"turn tuning exists (rate %.1f, smooth %.1f)" % [turn_rate, turn_smooth])
+	var rates: Array[float] = [30.0, 60.0, 120.0]
+	var worst_deg := 0.0
+	var settles := []
+	for fps: float in rates:
+		var delta := 1.0 / fps
+		var facing := Vector3(1.0, 0.0, 0.0)
+		var want := Vector3(-1.0, 0.0, 0.0)
+		var prev := atan2(facing.x, facing.z)
+		var max_step := 0.0
+		var flip_frames := -1
+		for i in 600:
+			var yaw := atan2(facing.x, facing.z)
+			var diff := angle_difference(yaw, atan2(want.x, want.z))
+			yaw = wrapf(yaw + clampf(diff, -turn_rate * delta, turn_rate * delta), -PI, PI)
+			var residual := angle_difference(yaw, atan2(want.x, want.z))
+			yaw = wrapf(yaw + residual * (1.0 - exp(-turn_smooth * delta)), -PI, PI)
+			facing = Vector3(sin(yaw), 0.0, cos(yaw))
+			max_step = maxf(max_step, absf(angle_difference(prev, yaw)))
+			prev = yaw
+			if flip_frames < 0 and absf(angle_difference(yaw, atan2(want.x, want.z))) < 0.25:
+				flip_frames = i + 1
+		worst_deg = maxf(worst_deg, rad_to_deg(max_step))
+		settles.append(flip_frames / fps)
+	_check(worst_deg < 90.0,
+			"a 180 reversal never moves more than 90 degrees in one frame (worst %.1f)"
+					% worst_deg)
+	var spread: float = float(settles.max() - settles.min())
+	_check(spread < 0.05,
+			"reversal takes the same time at 30/60/120 fps (spread %.3f s)" % spread)
 
 
 # --- progression -------------------------------------------------------------

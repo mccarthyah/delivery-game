@@ -29,9 +29,16 @@ func _ready() -> void:
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_exposure = 1.05
 	env.tonemap_white = 6.0
-	# SSAO is a Forward+ feature; the Compatibility renderer (used by the web
-	# build) ignores it, so only ask for it when it can be honoured.
-	var has_ssao := RenderingServer.get_current_rendering_method() == "forward_plus"
+	# Glow and SSAO need a Forward-class renderer. Compatibility is the one that
+	# cannot draw them, and it was the iOS renderer until now, which is why the
+	# bloom was missing on device but present in the browser. Both `forward_plus`
+	# (web/desktop) and `mobile` (iOS) support them, so gate on "not
+	# Compatibility" rather than on Forward+ specifically.
+	var method := RenderingServer.get_current_rendering_method()
+	# Glow reaches both Forward+ and Mobile; SSAO is Forward+ only (the Mobile
+	# renderer warns and ignores it), so the two are gated separately.
+	var forward := method != "gl_compatibility"
+	var has_ssao := method == "forward_plus"
 	env.ssao_enabled = has_ssao
 	env.ssao_radius = 1.6
 	env.ssao_intensity = 1.4
@@ -39,7 +46,18 @@ func _ready() -> void:
 	env.fog_light_color = Color("efd9b8")
 	env.fog_density = 0.0035
 	env.fog_sky_affect = 0.35
-	env.glow_enabled = false
+	# A tight, warm bloom on the low sun and the lit windows. Threshold sits just
+	# under the sun's tonemapped highlight so the road does not wash out.
+	env.glow_enabled = forward
+	env.glow_intensity = 0.55
+	env.glow_strength = 1.0
+	env.glow_bloom = 0.08
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
+	env.glow_hdr_threshold = 0.95
+	env.glow_hdr_scale = 2.0
+	env.glow_normalized = false
+	for level in [3, 5]:
+		env.set_glow_level(level, 1.0)
 
 	var world_env := WorldEnvironment.new()
 	world_env.environment = env
