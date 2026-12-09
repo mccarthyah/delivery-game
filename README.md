@@ -67,7 +67,7 @@ The runner uses isolated player data, enforces timeouts, catches engine errors e
 engine exits zero, and compares a 200-seed/4,000-route sweep across two separate processes.
 `tests/profile_game.gd` supplies a repeatable Sprawl CPU benchmark. It does not measure mobile GPU performance.
 
-Validation on 2026-12-09: 184 existing checks and 96 development checks pass. The 200-seed,
+Validation after the 2026-12-09 refresh: 208 functional checks and 96 development checks pass. The 200-seed,
 4,000-route sweep passes in two processes with matching digests. Rendered layout checks pass
 at eight sizes from 320x568 through 2560x1080 and 1080x2340. The web release exports and its
 packed menu/game scenes start without script errors. Physical iOS devices and controllers still
@@ -102,7 +102,7 @@ screenshots. Unlike the older offline previews, these come directly from Godot.
 
 `.github/workflows/pages.yml` runs on every push to `main` (and to the Arena
 working branch): it installs Godot 4.7.2, downloads the official web export
-templates, runs the headless tests, exports `Web`, and deploys the result to
+templates, runs the headless tests, exports `HTML5`, and deploys the result to
 GitHub Pages at <https://mccarthyah.github.io/delivery-game/>.
 
 The page uses the branded shell in `web/index.html` (set as

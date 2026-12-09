@@ -39,12 +39,10 @@ func _init() -> void:
 		push_error("Functional suite timed out")
 		quit(1)
 	)
-	for test in ["_test_progression", "_test_city", "_test_ground", "_test_game_scene", "_test_regressions", "_test_menus", "_test_touch_controls", "_test_camera_views"]:
+	for test in ["_test_progression", "_test_city", "_test_ground", "_test_game_scene", "_test_regressions", "_test_menus", "_test_touch_controls", "_test_camera_views", "_test_project_icon", "_test_html5_export_profile"]:
 		if await call(test) != true:
 			failures += 1
 			push_error("Test aborted before completion: " + test)
-	_test_project_icon()
-	_test_html5_export_profile()
 	_restore_state()
 	print("=== %d checks, %d failures ===" % [checks, failures])
 	quit(1 if failures > 0 else 0)
@@ -53,30 +51,31 @@ func _init() -> void:
 ## The project icon is resized into every slot of the iOS asset catalogue, so
 ## its size and opacity matter to the export even though no scene draws it. An
 ## alpha channel in particular builds fine and then fails App Store upload.
-func _test_project_icon() -> void:
+func _test_project_icon() -> bool:
 	var path: String = ProjectSettings.get_setting("application/config/icon", "")
 	_check(path.begins_with("res://"), "project icon is a res:// resource (%s)" % path)
 	var img := Image.load_from_file(ProjectSettings.globalize_path(path))
 	_check(img != null, "project icon decodes")
 	if img == null:
-		return
+		return false
 	_check(img.get_width() == 1024 and img.get_height() == 1024,
 			"project icon is 1024x1024 (%dx%d)" % [img.get_width(), img.get_height()])
 	_check(img.detect_alpha() == Image.ALPHA_NONE,
 			"project icon is opaque, as the App Store requires")
 	_check(load(path) != null, "project icon loads as a texture")
+	return true
 
 
 ## The web build is the Godot HTML5 export and nothing else, so the export preset
 ## is load-bearing: if it is renamed, retargeted, or made to use a different HTML
 ## shell, the published game stops being the thing the editor runs. Pin the parts
 ## that have actually mattered.
-func _test_html5_export_profile() -> void:
+func _test_html5_export_profile() -> bool:
 	var cfg := ConfigFile.new()
 	var err := cfg.load("res://export_presets.cfg")
 	_check(err == OK, "export_presets.cfg loads (%s)" % error_string(err))
 	if err != OK:
-		return
+		return false
 	# Find the Web-platform preset by platform, not by name, so a rename is
 	# reported as a rename rather than as a missing preset.
 	var web_section := ""
@@ -89,7 +88,7 @@ func _test_html5_export_profile() -> void:
 			web_section = section
 	_check(web_section != "", "a Web (HTML5) export preset exists")
 	if web_section == "":
-		return
+		return false
 	var preset_name := str(cfg.get_value(web_section, "name", ""))
 	_check(preset_name == "HTML5",
 			"the HTML5 preset keeps its name, so --export-release \"HTML5\" resolves (is %s)"
@@ -108,13 +107,14 @@ func _test_html5_export_profile() -> void:
 	_check(str(ProjectSettings.get_setting("rendering/renderer/rendering_method", ""))
 					== "forward_plus",
 			"the base renderer is still the one the editor uses")
+	return true
 
 
 ## The camera has two rigid views. Rigid matters: the silhouette rule derives its
 ## northward footprint extension from the camera's own pitch, so a view that
 ## rotated would silently lift the wrong buildings. These checks pin the parts of
 ## that relationship that are easy to break while tuning the offset.
-func _test_camera_views() -> void:
+func _test_camera_views() -> bool:
 	print("-- camera views")
 	var game = load("res://scenes/game.tscn").instantiate()
 	root.add_child(game)
@@ -207,6 +207,7 @@ func _test_camera_views() -> void:
 	game.cam_rig.set_process(true)
 	game.queue_free()
 	await process_frame
+	return true
 
 
 # --- progression -------------------------------------------------------------
