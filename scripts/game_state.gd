@@ -34,6 +34,7 @@ var tiers_unlocked: Array[int] = [Tier.ON_FOOT, Tier.BICYCLE]
 const DEFAULT_SETTINGS := {
 	"sfx": true,
 	"camera_zoom": 1.0,
+	"camera_view": "top",  # "top" | "close" - both rigid, neither rotates
 	"fullscreen": false,
 	"clock_mode": false,   # off by default: "not to start"
 	"day_minutes": 10,

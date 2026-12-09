@@ -495,6 +495,29 @@ func _show_settings() -> void:
 		zoom_row.add_child(zoom)
 		col.add_child(zoom_row)
 
+		# The two rigid views. "top" is the designed isometric view; "close" sits
+		# lower and nearer so the courier reads at the size of the ride. Neither
+		# rotates, which is what keeps the silhouette rule valid.
+		var view_row := HBoxContainer.new()
+		view_row.add_child(UIKit.label("Camera view", 22))
+		var view := OptionButton.new()
+		for option in [["Top-down", "top"], ["Close", "close"]]:
+			view.add_item(option[0])
+			view.set_item_metadata(view.item_count - 1, option[1])
+		var current_view := String(GameState.settings.get("camera_view", "top"))
+		for i in view.item_count:
+			if String(view.get_item_metadata(i)) == current_view:
+				view.select(i)
+		view.item_selected.connect(func(idx):
+			GameState.settings["camera_view"] = String(view.get_item_metadata(idx))
+			GameState.save_game()
+			SFX.play("click", -6.0)
+		)
+		view.custom_minimum_size.y = 56
+		view_row.get_child(0).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		view_row.add_child(view)
+		col.add_child(view_row)
+
 		var touch_row := HBoxContainer.new()
 		touch_row.add_child(UIKit.label("Touch controls", 22))
 		var touch := OptionButton.new()

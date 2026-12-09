@@ -179,10 +179,11 @@ filled in at build time, so no account details live in the repository.
 - Godot 4.7.2 reads the *release* provisioning profile UUID from the `_DEBUG`
   environment variable (an upstream quirk). The workflow sets both.
 - Only builds for physical devices (`iphoneos`); no simulator builds.
-- The app icon comes from `icon.svg` via `application/icon_interpolation`.
-  App Store Connect requires a 1024×1024 marketing icon; if upload complains
-  about a missing icon, set `storyboard/custom_image@3x` or supply
-  `application/additional_plist_content` assets.
+- The app icon comes from `icon.png` (1024×1024, RGB, no alpha) via
+  `application/icon_interpolation`, which Godot uses to generate every size in
+  the asset catalogue. The file must stay 1024×1024 and **opaque**: App Store
+  Connect rejects a marketing icon that carries an alpha channel, so
+  transparency in this file would fail the upload rather than the build.
 - `application/signature` (the legacy four-character `CFBundleSignature`) is
   left empty deliberately. Supply one only if App Store Connect asks for it.
 - The workflow uses `xcrun altool`, which Apple has marked **deprecated in
@@ -190,3 +191,31 @@ filled in at build time, so no account details live in the repository.
   notarization only, not iOS uploads). `altool --upload-app` still works; if it
   ever stops, swap it for Transporter's `iTMSTransporter` or `altool
   --upload-package`.
+
+## The web build is the HTML5 export, and nothing else
+
+The published game at https://mccarthyah.github.io/delivery-game/ is produced by
+`./godot --export-release "HTML5"`, using the `HTML5` preset in
+`export_presets.cfg`. There is no hand-written web version of the game: the only
+hand-written web file is `web/index.html`, the custom HTML shell that draws the
+load screen around the canvas. `tests/run_tests.gd::_test_html5_export_profile`
+pins the preset's name (the literal `--export-release` argument), the shell path,
+single-threaded export, and the base renderer.
+
+Facts about the web target worth knowing before changing anything:
+
+- **The renderer is not a free choice on web.** Godot 4 can only target WebGL 2.0
+  in the browser, via the Compatibility rendering method. Forward+ and Mobile
+  cannot run on the web at all - this is not a setting, and Godot has no WebGPU
+  support yet. Effects that need a Forward-class renderer (SSAO, volumetric fog,
+  SDFGI, SSR) are therefore unavailable in the browser. `world_env.gd` already
+  gates SSAO on `get_current_rendering_method()` for exactly this reason; any
+  future post-processing has to do the same rather than assume it will draw.
+- **Feature tags resolve differently per platform.** `rendering/renderer/rendering_method`
+  is the base setting; `.web` and `.mobile` are per-platform overrides that apply
+  only on that platform. A key set for one tag and absent for the other means the
+  two builds resolve different renderers from the same project file - worth
+  checking whenever a change is meant to affect both.
+- **Threaded exports need headers GitHub Pages cannot send.** `variant/thread_support`
+  must stay `false`, or the published page fails with "SharedArrayBuffer is not
+  defined". This is asserted by the test above.

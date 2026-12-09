@@ -12,6 +12,26 @@ extends Node3D
 ## reads as a silhouette behind cover even when a building isn't lifting.
 
 const CAM_OFFSET := Vector3(0.0, 27.0, 19.5)
+
+## Two rigid views. Both keep the camera fixed relative to the rig - no yaw, no
+## orbit - because the silhouette rule below is derived from a fixed camera
+## direction (it extends each footprint northward by CAM_OFFSET.z / CAM_OFFSET.y).
+## A rotating camera would invalidate that maths silently, so "close" is a lower,
+## nearer offset along the same axis rather than a chase camera that swings.
+##
+## TOP is the game's designed view. CLOSE trades visibility of the city for a
+## bigger courier: it sits nearer the courier's own height, which is what makes
+## the ride readable, at the cost of seeing less of the street ahead.
+const VIEW_OFFSETS := {
+	"top": Vector3(0.0, 27.0, 19.5),
+	"close": Vector3(0.0, 20.0, 28.0),
+}
+## How tall the view is in world units, per view. CLOSE is tighter so the courier
+## fills more of the frame instead of shrinking inside the same window.
+const VIEW_SIZES := {
+	"top": 33.0,
+	"close": 32.0,
+}
 ## Vertical world units the camera shows. Smaller = closer = a bigger courier:
 ## at 43 the courier was 24px tall on a 900px screen, which was unreadable on a
 ## phone. 33 makes it ~33px, and a full car ~40px.
@@ -40,6 +60,8 @@ var camera: Camera3D
 
 var _base_zoom := 1.0
 var _zoom := 1.0
+var _view := "top"
+var _offset := CAM_OFFSET
 var _shake := 0.0
 var _speed_boost := 0.0
 var _update_timer := 0.0
@@ -59,6 +81,7 @@ func _ready() -> void:
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	_base_zoom = float(GameState.settings.get("camera_zoom", 1.0))
 	_zoom = _base_zoom
+	set_view(String(GameState.settings.get("camera_view", "top")))
 	_fit_aspect()
 	_apply_camera(Vector3.ZERO)
 	# React immediately to a rotate/fullscreen instead of waiting for a frame
@@ -152,6 +175,25 @@ func add_zoom(delta_z: float) -> void:
 	set_zoom(_base_zoom + delta_z)
 
 
+## Which rigid view the rig is in: "top" (the designed isometric view) or
+## "close" (lower and nearer, so the courier reads at the size of the ride).
+func view() -> String:
+	return _view
+
+
+func set_view(name: String) -> void:
+	var wanted := name if VIEW_OFFSETS.has(name) else "top"
+	_view = wanted
+	_offset = VIEW_OFFSETS[wanted]
+	if camera != null:
+		# Re-frame at the new height immediately; a paused game still has to
+		# show the view the player just picked.
+		_fit_aspect()
+		_apply_camera(global_position)
+	# Silhouettes were computed against the old pitch.
+	_refresh_silhouettes()
+
+
 func _desired() -> Vector3:
 	if target == null:
 		return global_position
@@ -176,7 +218,7 @@ func _desired() -> Vector3:
 func _apply_camera(focus: Vector3) -> void:
 	if camera == null:
 		return
-	camera.position = CAM_OFFSET
+	camera.position = _offset
 	camera.look_at(focus, Vector3.UP)
 
 
@@ -191,7 +233,8 @@ func _fit_aspect() -> void:
 	var vis := camera.get_viewport().get_visible_rect().size
 	if vis.x <= 0.0:
 		return
-	var want := maxf(BASE_CAM_SIZE, MIN_HORIZONTAL_SPAN * vis.y / vis.x)
+	var base: float = float(VIEW_SIZES.get(_view, BASE_CAM_SIZE))
+	var want := maxf(base, MIN_HORIZONTAL_SPAN * vis.y / vis.x)
 	camera.size = want / maxf(_zoom, 0.2)
 
 
@@ -207,7 +250,10 @@ func _refresh_silhouettes() -> void:
 	# building's *projected* silhouette on the ground plane. With the camera
 	# south and above, that silhouette is the footprint extended northward by
 	# roughly (camera_z / camera_y) * building_height — the classic 2.5D rule.
-	var shift_ratio: float = CAM_OFFSET.z / maxf(CAM_OFFSET.y, 0.001)
+	# Follows the active view: the ratio is what makes the northward footprint
+	# extension match the current camera pitch. Using the constant here would
+	# leave the close view lifting the wrong buildings.
+	var shift_ratio: float = _offset.z / maxf(_offset.y, 0.001)
 	var active := {}
 	for b in _buildings:
 		var mesh: MeshInstance3D = b["mesh"]
