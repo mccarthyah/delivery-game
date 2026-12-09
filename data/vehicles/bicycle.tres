@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="VehicleSpec" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/vehicle_spec.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Bicycle"
+description = "Nimble and quick to stop. Best for fragile parcels."
+colour = Color(0.27, 0.60, 0.55, 1)
+unlock_cost = 0
+speed = 23.0
+accel = 26.0
+braking = 44.0
+radius = 0.55
+height = 1.7
+turbo = 0.0
+engine = false
+engine_hz = 0.0
+carry = 0.9
+inset = 0.05
+pay_multiplier = 1.0

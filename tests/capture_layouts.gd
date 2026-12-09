@@ -23,6 +23,9 @@ func _capture(filename: String) -> void:
 
 func _init() -> void:
 	await process_frame
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--output="):
+			output = arg.trim_prefix("--output=")
 	if DisplayServer.get_name() == "headless":
 		push_error("Layout captures need a graphical display driver.")
 		quit(1)
@@ -34,7 +37,8 @@ func _init() -> void:
 	gs.settings.touch_controls = "on"
 	gs.settings.camera_zoom = 1.0
 	gs.settings.clock_mode = false
-	for dimensions in [Vector2i(390, 844), Vector2i(320, 568), Vector2i(844, 390), Vector2i(768, 1024), Vector2i(1440, 900)]:
+	gs.settings["world_seed"] = 82
+	for dimensions in [Vector2i(390, 844), Vector2i(320, 568), Vector2i(844, 390), Vector2i(768, 1024), Vector2i(1440, 900), Vector2i(1280, 720), Vector2i(2560, 1080), Vector2i(1080, 2340)]:
 		DisplayServer.window_set_size(dimensions)
 		await _settle()
 		menu = load("res://scenes/main_menu.tscn").instantiate()
@@ -47,15 +51,17 @@ func _init() -> void:
 		_check(menu.content.get_combined_minimum_size().x <= menu.root.size.x - 47, tag + " menu fits without horizontal overflow")
 		await _capture("menu_" + tag)
 		if dimensions == Vector2i(390, 844):
-			for entry in [["rides", "_show_ride"], ["help", "_show_help"], ["settings", "_show_settings"]]:
+			for entry in [["rides", "_show_ride"], ["help", "_show_help"], ["settings", "_show_settings"], ["controls", "_show_controls"]]:
 				menu.call(entry[1])
 				await _settle()
+				_check(Rect2(Vector2.ZERO, canvas).encloses(menu.modal.get_global_rect()), entry[0] + " panel stays inside display")
 				var body: Control = menu.modal_scroll.get_child(0)
 				_check(body.get_combined_minimum_size().x <= menu.modal_scroll.size.x + 1, entry[0] + " fits portrait modal")
 				await _capture(entry[0] + "_portrait")
+				menu._close_modals()
 		menu.queue_free()
 		await process_frame
-		if dimensions == Vector2i(390, 844) or dimensions == Vector2i(1440, 900):
+		if dimensions in [Vector2i(390, 844), Vector2i(1440, 900), Vector2i(2560, 1080)]:
 			var game = load("res://scenes/game.tscn").instantiate()
 			root.add_child(game)
 			await _capture("game_" + tag)
@@ -74,7 +80,10 @@ func _init() -> void:
 	await _capture("summary_portrait")
 	summary.queue_free()
 	await process_frame
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(gs.save_path))
+	for suffix in ["", ".bak", ".tmp"]:
+		var path := ProjectSettings.globalize_path(gs.save_path + suffix)
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(path)
 	print("Layout failures: ", failures)
 	quit(1 if failures else 0)
 

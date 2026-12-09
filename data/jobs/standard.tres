@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="JobSpec" format=3]
+[ext_resource type="Script" path="res://scripts/data/job_spec.gd" id="1"]
+[resource]
+script = ExtResource("1")
+id = "standard"
+display_name = "Standard"
+description = "Reliable service. Car earns a route bonus."
+preferred_tier = 2
+required_unlock = 1
+bonus_multiplier = 1.2
+deadline_multiplier = 0.0
+minimum_seconds = 0.0
+bonus_cash = 0

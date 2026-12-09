@@ -2,7 +2,6 @@ extends Node3D
 ## One run of the city: pickup -> dropoff loop, cash, tier switching, an
 ## optional 11:00-15:00 delivery clock, and the silhouette-aware camera.
 
-const TIER_NAMES := ["On Foot", "Bicycle", "Car", "Drone", "Semi"]
 const PAY_BASE := 18
 const CLOCK_TOTAL := 4.0 * 60.0 * 60.0  # 11:00 -> 15:00 in game seconds.
 
@@ -11,6 +10,16 @@ const CLOCK_TOTAL := 4.0 * 60.0 * 60.0  # 11:00 -> 15:00 in game seconds.
 @onready var cam_rig: CameraRig = $CameraRig
 @onready var hud: HUD = $HUD
 @onready var traffic: Traffic = $Traffic
+
+var world_seed := 11
+var job_rng := RandomNumberGenerator.new()
+var job: JobSpec
+var job_elapsed := 0.0
+var job_deadline := 0.0
+var parcel_intact := true
+var pickup_tier := 1
+var _objective_left := 0.0
+var _last_job_id := ""
 
 var state := "pickup"  # pickup -> deliver
 var job_pay := 0
@@ -29,7 +38,13 @@ var _zoom_save: Timer
 func _ready() -> void:
 	SFX.init(self)
 	_tune_city()
-	city.generate(11)
+	world_seed = int(GameState.settings.get("world_seed", 0))
+	if world_seed <= 0:
+		var seed_rng := RandomNumberGenerator.new()
+		seed_rng.randomize()
+		world_seed = seed_rng.randi_range(1, 999999999)
+	job_rng.seed = world_seed + 1237
+	city.generate(world_seed)
 	traffic.setup(city, maxi(3, int((city.north_south_roads - 2) * (city.east_west_roads - 2) * 0.3)))
 	# Spawn on the street beside the pickup, not at a fixed offset from it: a
 	# raw offset drifts off the road whenever the grid is re-anchored, and the
@@ -41,6 +56,10 @@ func _ready() -> void:
 	cam_rig.set_zoom(float(GameState.settings.get("camera_zoom", 1.0)))
 	cam_rig.silhouette_state.connect(_on_silhouette_state)
 	player.tier_applied.connect(_on_tier_applied)
+	player.hard_impact.connect(_on_hard_impact)
+	GameState.money_changed.connect(hud.set_money)
+	GameState.save_problem.connect(_on_save_problem)
+	Controls.device_changed.connect(_on_device_changed)
 	hud.bind(city, player)
 	clock_running = bool(GameState.settings.get("clock_mode", false))
 	GameState.last_run = {"earnings": 0, "deliveries": 0}
@@ -148,7 +167,18 @@ func _start_job() -> void:
 	state = "pickup"
 	if deliveries > 0:
 		city.next_route()
+	var choices: Array[JobSpec] = []
+	for spec in DeliveryCatalog.JOBS:
+		if GameState.is_unlocked(spec.required_unlock) and spec.id != _last_job_id:
+			choices.append(spec)
+	# First delivery teaches the base loop; later jobs alternate instead of streaking.
+	job = DeliveryCatalog.JOBS[0] if deliveries == 0 else choices[job_rng.randi_range(0, choices.size() - 1)]
+	_last_job_id = job.id
 	job_pay = PAY_BASE + int(city.pickup_spot.distance_to(city.dropoff_spot) * 0.6) + mini(deliveries * 2, 40)
+	job_elapsed = 0.0
+	parcel_intact = true
+	_objective_left = 0.0
+	hud.set_target(city.pickup_spot)
 
 
 func _physics_process(delta: float) -> void:
@@ -169,17 +199,29 @@ func _physics_process(delta: float) -> void:
 			_end_day()
 			return
 
+	if state == "deliver":
+		job_elapsed += delta
+	_objective_left -= delta
 	# Pickup / delivery checks.
 	if state == "pickup":
 		var d := _dist_to(city.pickup_spot)
-		hud.set_objective("Pickup %d m away / pays $%d" % [int(d), job_pay])
+		if _objective_left <= 0.0:
+			var role := GameState.TIER_NAMES[job.preferred_tier]
+			hud.set_objective("P · %s · %dm · %s\n%s / best with %s" % [job.display_name, int(d), GameState.money_text(preview_pay(player.tier)), city.district_at(city.pickup_spot), role])
 		if d < 3.0:
 			_pick_up()
 	else:
 		var d := _dist_to(city.dropoff_spot)
-		hud.set_objective("Deliver %d m away / pays $%d" % [int(d), job_pay])
+		if _objective_left <= 0.0:
+			var detail := "Care tip intact" if job.id == "fragile" and parcel_intact else city.district_at(city.dropoff_spot)
+			if job.id == "express":
+				detail = "Tip: %ds left" % ceili(job_deadline - job_elapsed) if job_elapsed <= job_deadline else "Tip expired / base pay protected"
+			hud.set_objective("D · %s · %dm · %s\n%s" % [job.display_name, int(d), GameState.money_text(preview_pay(pickup_tier)), detail])
 		if d < 3.2:
 			_deliver()
+
+	if _objective_left <= 0.0:
+		_objective_left = 0.1
 
 	if Input.is_action_just_pressed("cycle_ride"):
 		_cycle_ride()
@@ -196,17 +238,23 @@ func _dist_to(p: Vector2) -> float:
 func _pick_up() -> void:
 	state = "deliver"
 	player.carrying = true
+	pickup_tier = player.tier
+	job_elapsed = 0.0
+	job_deadline = maxf(job.minimum_seconds, city.pickup_spot.distance_to(city.dropoff_spot) / maxf(player.speed, 1.0) * job.deadline_multiplier)
+	hud.set_target(city.dropoff_spot)
+	player.feedback(0.10)
+	_pulse_marker("PickupMarker")
 	SFX.play("pickup")
 	hud.toast("Parcel aboard! Head to the terracotta ring", UITheme.GOLD)
 	_build_cargo()
 
 
 func _deliver() -> void:
+	var pay := preview_pay(pickup_tier)
 	state = "pickup"
 	player.carrying = false
 	for c in player.cargo.get_children():
 		c.queue_free()
-	var pay := int(round(job_pay * Player.PAY_MULT[player.tier]))
 	deliveries += 1
 	GameState.record_delivery()
 	earnings += pay
@@ -214,7 +262,9 @@ func _deliver() -> void:
 	SFX.play("deliver")
 	SFX.play("cash", -7.0, 1.7)
 	cam_rig.shake(0.14)
-	hud.set_money(GameState.money)
+	player.feedback(0.16)
+	_pulse_marker("DropoffMarker")
+	_payout_label(pay)
 	hud.set_deliveries(deliveries)
 	hud.toast("+$%d delivered" % pay, UITheme.TEAL)
 	_check_unlocks()
@@ -247,10 +297,13 @@ func _check_unlocks() -> void:
 	if GameState.money >= GameState.unlock_cost(next_tier):
 		GameState.try_unlock(next_tier)
 		SFX.play("unlock")
-		hud.toast("%s unlocked! Switch with Ride or Tab" % TIER_NAMES[next_tier], UITheme.TERRACOTTA)
+		hud.toast("%s unlocked! Switch with Ride or Tab" % GameState.TIER_NAMES[next_tier], UITheme.TERRACOTTA)
 
 
 func _cycle_ride() -> void:
+	if player.carrying:
+		hud.toast("Deliver this parcel before changing rides", UITheme.INK)
+		return
 	if paused:
 		return
 	var unlocked: Array[int] = GameState.tiers_unlocked.duplicate()
@@ -275,7 +328,7 @@ func _cycle_ride() -> void:
 
 
 func _on_tier_applied(t: int) -> void:
-	hud.set_tier(TIER_NAMES[t])
+	hud.set_tier(GameState.TIER_NAMES[t])
 	if player.carrying:
 		_build_cargo()
 
@@ -288,7 +341,7 @@ func _on_silhouette_state(count: int) -> void:
 func _refresh_hud() -> void:
 	hud.set_money(GameState.money)
 	hud.set_deliveries(deliveries)
-	hud.set_tier(TIER_NAMES[player.tier])
+	hud.set_tier(GameState.TIER_NAMES[player.tier])
 	hud.set_clock(_clock_text(), 1.0)
 
 
@@ -340,13 +393,14 @@ func _zoom(dir: float) -> void:
 	if _touch != null:
 		_touch.camera_zoom = cam_rig.zoom
 	GameState.settings["camera_zoom"] = cam_rig.zoom
-	GameState.save_game()
+	_zoom_to(cam_rig.zoom)
 
 
 func _toggle_pause() -> void:
 	if ending:
 		return
 	paused = not paused
+	player.clear_turbo()
 	player.input_enabled = not paused
 	player.frozen = paused
 	traffic.set_physics_process(not paused)
@@ -386,6 +440,10 @@ func _open_pause() -> void:
 	var resume := UIKit.button("Resume delivery", true)
 	resume.pressed.connect(_toggle_pause)
 	box.add_child(resume)
+	resume.call_deferred("grab_focus")
+	var seed_label := UIKit.label("City seed: %d" % world_seed, 17, UITheme.FADED)
+	seed_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(seed_label)
 	var menu := UIKit.button("Main menu", false)
 	menu.pressed.connect(_to_menu)
 	box.add_child(menu)
@@ -419,3 +477,50 @@ func _to_menu() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_node_ready() and not paused and not ending:
 		_toggle_pause()
+
+
+func preview_pay(tier: int) -> int:
+	var multiplier := float(Player.PAY_MULT[clampi(tier, 0, 4)])
+	if tier == job.preferred_tier:
+		multiplier *= job.bonus_multiplier
+	var tip := 0
+	if state == "deliver":
+		if job.id == "express" and job_elapsed <= job_deadline or job.id == "fragile" and parcel_intact or job.id == "freight" and tier == 4:
+			tip = job.bonus_cash
+	return int(round(job_pay * multiplier)) + tip
+
+func _on_hard_impact(_speed_lost: float) -> void:
+	cam_rig.shake(0.2)
+	player.feedback(0.08)
+	if player.carrying and job.id == "fragile" and parcel_intact:
+		parcel_intact = false
+		hud.toast("Care tip lost / delivery pay protected", UITheme.TERRACOTTA)
+
+func _on_save_problem(message: String) -> void:
+	hud.toast(message, UITheme.TERRACOTTA)
+
+func _on_device_changed(device: String) -> void:
+	hud.set_device_hint(device)
+
+func _pulse_marker(marker_name: String) -> void:
+	if bool(GameState.settings.get("reduce_motion", false)):
+		return
+	var marker := city.get_node(marker_name) as Node3D
+	marker.scale = Vector3(1.3, 1.0, 1.3)
+	var tween := create_tween()
+	tween.tween_property(marker, "scale", Vector3.ONE, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+func _payout_label(pay: int) -> void:
+	var label := Label3D.new()
+	label.text = "+$%d" % pay
+	label.font_size = 90
+	label.pixel_size = 0.015
+	label.modulate = UITheme.TEAL
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	add_child(label)
+	label.global_position = player.global_position + Vector3(0, 4, 0)
+	var tween := create_tween().set_parallel()
+	if not bool(GameState.settings.get("reduce_motion", false)):
+		tween.tween_property(label, "position:y", label.position.y + 3.0, 0.9).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tween.tween_property(label, "modulate:a", 0.0, 0.9)
+	tween.chain().tween_callback(label.queue_free)

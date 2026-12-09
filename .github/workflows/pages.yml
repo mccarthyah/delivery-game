@@ -54,18 +54,9 @@ jobs:
       - name: Import project
         run: ./godot --headless --path . --import
 
-      - name: Run headless tests
-        run: |
-          set -o pipefail
-          ./godot --headless --path . --rendering-method gl_compatibility \
-            --script res://tests/run_tests.gd 2>&1 | tee /tmp/test.log
-          status=${PIPESTATUS[0]}
-          if [ "$status" -ne 0 ]; then
-            # Surface the failures as a warning annotation: the run log download
-            # has been unavailable, so the only reliable channel is the summary.
-            echo "::warning::$(grep -aE 'FAIL|SCRIPT ERROR' /tmp/test.log | head -20 | tr '\n' '|')"
-          fi
-          exit "$status"
+      - name: Run functional, development and seed checks
+        timeout-minutes: 10
+        run: python3 tools/verify.py --godot ./godot --skip-import
 
       - name: Export web build
         run: |

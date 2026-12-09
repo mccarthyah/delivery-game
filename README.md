@@ -34,6 +34,51 @@ takings on your next set of wheels.
   the courier keeps a readable outline in the open. HUD text and controls adapt
   to phone screens, including portrait layouts.
 
+## Development update
+
+- Standard, express, fragile and freight jobs alternate after an introductory standard delivery.
+  Express tips reward timely delivery; fragile tips reward avoiding hard impacts. Late or damaged
+  parcels still earn their base pay. Select your ride before collecting: it stays assigned until delivery.
+- Each ride has separate braking and acceleration. The bicycle specialises in fragile parcels,
+  the car in standard routes, the drone in express, and the semi in freight. The drone trades its
+  former universal payout advantage for a specific job bonus.
+- Traffic uses local neighbour sensing, timed crossroads with visible signals, intersection
+  reservations, queues and a blocked-lane recovery. Pausing freezes its simulation clock.
+- New days roll a city seed. Set a positive seed in Settings to replay it; the pause panel shows
+  the active seed. Old Town, Market Quarter and Depot District have colour accents and landmarks.
+- The minimap highlights the current route. Objective text shows the job type, payout, district
+  and tip status. Pickups, payouts and hard impacts have brief visual feedback.
+- Controller defaults: left stick/D-pad moves, A/Cross boosts, X/Square switches rides, shoulders
+  zoom and Start pauses. Controls supports saved keyboard/button remapping, conflict detection,
+  stick deadzone and toggle turbo. Escape and controller menu buttons stay available.
+- Settings includes reduced camera motion and adjustable shake. Modal focus stays inside the
+  panel and returns to its opener. Resetting progression asks for confirmation.
+- Saves use a temporary write, last-good backup, version stamp and legacy migration. A corrupt
+  primary falls back to backup; a newer save version is protected from older builds.
+- Vehicle and job definitions live in `data/vehicles/` and `data/jobs/` as editable Godot Resources.
+
+Run all automated checks with a matching Godot executable:
+
+```bash
+python tools/verify.py --godot /path/to/godot
+```
+
+The runner uses isolated player data, enforces timeouts, catches engine errors even when the
+engine exits zero, and compares a 200-seed/4,000-route sweep across two separate processes.
+`tests/profile_game.gd` supplies a repeatable Sprawl CPU benchmark. It does not measure mobile GPU performance.
+
+Validation on 2026-12-09: 184 existing checks and 96 development checks pass. The 200-seed,
+4,000-route sweep passes in two processes with matching digests. Rendered layout checks pass
+at eight sizes from 320x568 through 2560x1080 and 1080x2340. The web release exports and its
+packed menu/game scenes start without script errors. Physical iOS devices and controllers still
+need a playtest; the screenshots here were rendered using Windows ANGLE software graphics.
+
+On this Windows host, the headless Sprawl/seed-11 benchmark with 10 cars measured median traffic
+work of 82.526 microseconds/tick before and 49.873 after (about 40% less). Each figure is the
+median across three runs, each containing five 1,800-tick samples. This measures CPU simulation,
+not browser or device frame rate.
+
+
 ## Verification and actual engine screenshots
 
 The functional suite redirects save writes into a test-only file, preserves
@@ -122,7 +167,7 @@ browser with no keyboard:
 
 | Touch | Action |
 | --- | --- |
-| D-pad (left) | drive; press a cell or slide a thumb across it for diagonals |
+| Stick (left) | steer; slide from the centre, with a small deadzone |
 | **TURBO** (right, lowest) | hold to boost |
 | Bike button | cycle rides |
 | Pause button | pause / resume |
@@ -132,13 +177,8 @@ Look points the pads handle:
 
 - the pads are drawn by the game (`scripts/ui/touch_controls.gd`), not by the
   web page, so they scale with the canvas and work in any browser;
-- the left pad is a **D-pad**, not a thumb stick: on a phone a definite press
-  with no travel is easier to control than an analogue stick you have to find
-  the centre of. Four separate boxes in a cross (85 CSS px each on a 390-wide
-  phone, with a 14 px gutter so they never read as one block), and sliding the
-  thumb retargets without lifting. A thumb that lands between two buttons takes
-  the nearest, so it never goes dead. Set `touch.input_mode = "stick"` on the
-  layer for the analogue version (it suits a tablet or a mouse);
+- the left pad defaults to an analogue stick. The existing D-pad alternative remains available
+  to developers through `touch.input_mode = "dpad"`;
 - the pad is sized from the *window*, not the canvas. A 390x844 phone gets a
   1600x3462 stretch canvas, so a size fixed in canvas units drew a quarter-size
   control; it now measures the real screen (182px pad, 64px buttons on a

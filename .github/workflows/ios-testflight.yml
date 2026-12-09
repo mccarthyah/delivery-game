@@ -265,17 +265,10 @@ jobs:
           sed -n '/^\[preset.2.options\]/,/^\[/p' export_presets.cfg | head -20
 
       - name: Import project and run headless tests
+        timeout-minutes: 10
         run: |
           godot --headless --path . --import
-          set -o pipefail
-          # Same suite as the web build: never upload a build that fails tests.
-          godot --headless --path . --rendering-method gl_compatibility \
-            --script res://tests/run_tests.gd 2>&1 | tee "$RUNNER_TEMP/test.log"
-          status=${PIPESTATUS[0]}
-          if [ "$status" -ne 0 ]; then
-            echo "::warning::$(grep -aE 'FAIL|SCRIPT ERROR' "$RUNNER_TEMP/test.log" | head -20 | tr '\n' '|')"
-          fi
-          exit "$status"
+          python3 tools/verify.py --godot godot --skip-import
 
       - name: Verify template is where Godot looks
         run: |

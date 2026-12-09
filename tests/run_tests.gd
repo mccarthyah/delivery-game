@@ -34,13 +34,15 @@ func _init() -> void:
 			_saved_progress[key] = value.duplicate(true) if value is Array or value is Dictionary else value
 		_original_save_path = gs0.save_path
 		gs0.save_path = "user://delivery_test_only.save"
-	await _test_progression()
-	await _test_city()
-	await _test_ground()
-	await _test_game_scene()
-	await _test_regressions()
-	await _test_menus()
-	await _test_touch_controls()
+	var watchdog := create_timer(90.0)
+	watchdog.timeout.connect(func():
+		push_error("Functional suite timed out")
+		quit(1)
+	)
+	for test in ["_test_progression", "_test_city", "_test_ground", "_test_game_scene", "_test_regressions", "_test_menus", "_test_touch_controls"]:
+		if await call(test) != true:
+			failures += 1
+			push_error("Test aborted before completion: " + test)
 	_restore_state()
 	print("=== %d checks, %d failures ===" % [checks, failures])
 	quit(1 if failures > 0 else 0)
@@ -48,7 +50,7 @@ func _init() -> void:
 
 # --- progression -------------------------------------------------------------
 
-func _test_progression() -> void:
+func _test_progression() -> bool:
 	print("-- progression")
 	var gs = root.get_node_or_null("GameState")
 	_check(gs != null, "GameState autoload is present")
@@ -71,8 +73,10 @@ func _test_progression() -> void:
 
 
 # --- city --------------------------------------------------------------------
+	return true
 
-func _test_ground() -> void:
+
+func _test_ground() -> bool:
 	print("-- ground")
 	# The city generates in _ready, so it has to be in the tree.
 	var scene = load("res://scenes/game.tscn").instantiate()
@@ -83,7 +87,7 @@ func _test_ground() -> void:
 	var g = city.get_node_or_null("Ground")
 	_check(g != null, "the city has a ground plane")
 	if g == null:
-		return
+		return false
 	var b: Rect2 = city.bounds()
 	var span: float = (g.mesh as BoxMesh).size.x
 	# The widest thing the camera can show is ~130 units across in portrait.
@@ -134,9 +138,10 @@ func _test_ground() -> void:
 		_check(b.has_point(city.dropoff_spot), "the dropoff is inside the map")
 	scene.queue_free()
 	await process_frame
+	return true
 
 
-func _test_city() -> void:
+func _test_city() -> bool:
 	print("-- city generation")
 	var city = load("res://scripts/world/city.gd").new()
 	root.add_child(city)
@@ -175,8 +180,10 @@ func _test_city() -> void:
 
 
 # --- gameplay scene ----------------------------------------------------------
+	return true
 
-func _test_game_scene() -> void:
+
+func _test_game_scene() -> bool:
 	print("-- gameplay scene")
 	var game = load("res://scenes/game.tscn").instantiate()
 	root.add_child(game)
@@ -258,9 +265,10 @@ func _test_game_scene() -> void:
 	_check(cleared, "courier returns to full colour in the open")
 	game.queue_free()
 	await process_frame
+	return true
 
 
-func _test_regressions() -> void:
+func _test_regressions() -> bool:
 	print("-- regression coverage")
 	var gs = root.get_node("GameState")
 	var previous_level: int = gs.settings.city_level
@@ -327,8 +335,10 @@ func _test_regressions() -> void:
 
 
 # --- menus -------------------------------------------------------------------
+	return true
 
-func _test_menus() -> void:
+
+func _test_menus() -> bool:
 	print("-- menus")
 	var menu = load("res://scenes/main_menu.tscn").instantiate()
 	root.add_child(menu)
@@ -349,12 +359,14 @@ func _test_menus() -> void:
 
 
 # --- touch controls ----------------------------------------------------------
+	return true
+
 
 func _pinch_count(touch: Node) -> int:
 	return 1 if touch._pinch_a >= 0 else 0
 
 
-func _test_touch_controls() -> void:
+func _test_touch_controls() -> bool:
 	print("-- touch controls")
 	var gs = root.get_node("GameState")
 	var saved := String(gs.settings.get("touch_controls", "auto"))
@@ -800,9 +812,15 @@ func _test_touch_controls() -> void:
 ## The suite edits real player settings (touch mode, camera zoom). Put the
 ## wallet, tiers and every setting back and write the file once, so running the
 ## tests never leaves a machine in a test-flavoured state.
+	return true
+
+
 func _restore_state() -> void:
 	var gs = root.get_node("GameState")
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(gs.save_path))
+	for suffix in ["", ".bak", ".tmp"]:
+		var path := ProjectSettings.globalize_path(gs.save_path + suffix)
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(path)
 	for key in _saved_progress:
 		gs.set(key, _saved_progress[key])
 	gs.settings = _saved_settings.duplicate(true)

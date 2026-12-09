@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="JobSpec" format=3]
+[ext_resource type="Script" path="res://scripts/data/job_spec.gd" id="1"]
+[resource]
+script = ExtResource("1")
+id = "express"
+display_name = "Express"
+description = "Deliver promptly for a tip. Drone suits the direct route."
+preferred_tier = 3
+required_unlock = 2
+bonus_multiplier = 1.35
+deadline_multiplier = 2.5
+minimum_seconds = 20.0
+bonus_cash = 18

@@ -22,6 +22,10 @@ var subtitle: Label
 var main_scroll: ScrollContainer
 var modal_scroll: ScrollContainer
 var portrait := false
+var _waiting_for := ""
+var _binding_status: Label
+var _return_focus: Control
+var save_label: Label
 
 
 func _ready() -> void:
@@ -29,10 +33,11 @@ func _ready() -> void:
 	_build_stage()
 	_build_ui()
 	_refresh()
+	play_button.call_deferred("grab_focus")
 	# A gentle swing on the diorama camera for a living title screen.
 	var tween := create_tween().set_loops()
 	tween.tween_method(func(t: float):
-		if diorama != null:
+		if diorama != null and not bool(GameState.settings.get("reduce_motion", false)):
 			var cam: Camera3D = diorama.get_node("Camera3D")
 			cam.position = Vector3(cos(t * 0.15) * 65.0, 70.0, sin(t * 0.15) * 35.0 + 80.0)
 			cam.look_at(Vector3(0, 2, 0), Vector3.UP)
@@ -103,6 +108,7 @@ func _build_stage() -> void:
 	cam.look_at(Vector3(0, 2, 0), Vector3.UP)
 
 	var city := City.new()
+	city.auto_generate = false
 	city.pickup_spot = Vector2(-12, -12)
 	city.dropoff_spot = Vector2(24, -12)
 	diorama.add_child(city)
@@ -247,6 +253,15 @@ func _build_ui() -> void:
 	_add_menu_button("Your Ride", _show_ride)
 	_add_menu_button("How to Play", _show_help)
 	_add_menu_button("Settings", _show_settings)
+	_add_menu_button("Controls", _show_controls)
+	save_label = UIKit.label(GameState.save_notice, 17, UITheme.TERRACOTTA)
+	save_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	save_label.visible = not GameState.save_notice.is_empty()
+	panel_body.add_child(save_label)
+	GameState.save_problem.connect(func(message: String):
+		save_label.text = message
+		save_label.show()
+	)
 	if not OS.has_feature("web") and not OS.has_feature("mobile"):
 		_add_menu_button("Quit", func(): get_tree().quit())
 	var note := UIKit.label("COLLECT. DELIVER. UPGRADE.", 14, UITheme.FADED, true)
@@ -321,6 +336,12 @@ func _on_play() -> void:
 # --- modal panels -------------------------------------------------------------
 
 func _open_modal(heading: String, build: Callable) -> void:
+	_waiting_for = ""
+	if not overlay.visible:
+		_return_focus = get_viewport().gui_get_focus_owner()
+	overlay.modulate.a = 1.0
+	main_scroll.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
+	main_scroll.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
 	for c in modal_scroll.get_children():
 		modal_scroll.remove_child(c)
 		c.queue_free()
@@ -336,6 +357,7 @@ func _open_modal(heading: String, build: Callable) -> void:
 	overlay.visible = true
 	_layout_menu()
 	modal_scroll.scroll_vertical = 0
+	_focus_first.call_deferred(col)
 	SFX.play("click", -8.0)
 
 
@@ -343,9 +365,16 @@ func _close_modals() -> void:
 	if not overlay.visible:
 		return
 	SFX.play("back", -8.0)
-	var tw := create_tween()
-	tw.tween_property(overlay, "modulate:a", 0.0, 0.12)
-	tw.tween_callback(func(): overlay.visible = false)
+	_waiting_for = ""
+	overlay.visible = false
+	overlay.modulate.a = 1.0
+	main_scroll.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_ENABLED
+	main_scroll.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_ENABLED
+	if is_instance_valid(_return_focus):
+		_return_focus.grab_focus()
+	else:
+		play_button.grab_focus()
+
 
 
 func _show_ride() -> void:
@@ -395,6 +424,9 @@ func _show_help() -> void:
 			["03  UPGRADE", "Keep earning to unlock the car, drone and semi. Switch rides with Tab or the Ride button."],
 			["ON A TOUCHSCREEN", "Use the left stick to steer. Hold TURBO to boost. Pinch with two fingers to zoom."],
 			["WITH A KEYBOARD", "WASD or arrows to move. Shift boosts powered rides. Mouse wheel zooms. Esc pauses."],
+			["CHOOSE YOUR JOB", "Standard favours the car, fragile favours the bicycle, express favours the drone, and freight favours the semi. Choose a ride before collecting; finish that parcel before switching."],
+			["EXTRA TIPS", "Express tips expire; fragile tips need a careful ride. Your base delivery pay is always protected. Follow the gold route on the minimap."],
+			["WITH A CONTROLLER", "Left stick or D-pad moves. A boosts, X changes ride, shoulders zoom, and Start pauses. Change bindings in Controls."],
 			["YOUR WORKING DAY", "Free play has no time limit. Enable the timed day for a short shift; choose its length in Settings."],
 		]:
 			col.add_child(UIKit.label(tip[0], 18, UITheme.TEAL, true))
@@ -483,12 +515,135 @@ func _show_settings() -> void:
 		touch_row.add_child(touch)
 		col.add_child(touch_row)
 
+		col.add_child(UIKit.label("City seed (0 = new city)", 22))
+		var seed_box := SpinBox.new()
+		seed_box.min_value = 0
+		seed_box.max_value = 999999999
+		seed_box.step = 1
+		seed_box.value = int(GameState.settings.get("world_seed", 0))
+		seed_box.custom_minimum_size.y = 56
+		seed_box.value_changed.connect(func(value: float):
+			GameState.settings.world_seed = int(value)
+			GameState.save_game()
+		)
+		col.add_child(seed_box)
+		_setting_toggle(col, "Reduce camera motion", "reduce_motion")
+		col.add_child(UIKit.label("Camera shake", 22))
+		var shake := HSlider.new()
+		shake.min_value = 0.0
+		shake.max_value = 1.0
+		shake.step = 0.05
+		shake.value = float(GameState.settings.get("shake_strength", 0.65))
+		shake.custom_minimum_size.y = 56
+		shake.value_changed.connect(func(value: float):
+			GameState.settings.shake_strength = value
+			GameState.save_game()
+		)
+		col.add_child(shake)
 		var reset := UIKit.button("Reset progress", false)
 		reset.pressed.connect(func():
-			GameState.reset_progress()
-			_refresh()
-			SFX.play("back", -4.0)
-			_close_modals()
+			_open_modal("Reset progress?", func(body: VBoxContainer):
+				var warning := UIKit.label("This clears your wallet, rides and delivery records.", 20, UITheme.INK)
+				warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				body.add_child(warning)
+				var cancel := UIKit.button("Keep my progress", true)
+				cancel.pressed.connect(_show_settings)
+				body.add_child(cancel)
+				var confirm := UIKit.button("Clear progress", false)
+				confirm.pressed.connect(func():
+					GameState.reset_progress()
+					_refresh()
+					_close_modals()
+				)
+				body.add_child(confirm)
+			)
+		)
+		col.add_child(reset)
+	)
+
+
+func _focus_first(container: Node) -> void:
+	for control in container.find_children("*", "Control", true, false):
+		if control.focus_mode == Control.FOCUS_ALL and control.is_visible_in_tree() and not (control is BaseButton and control.disabled):
+			control.grab_focus()
+			return
+
+func _unhandled_input(event: InputEvent) -> void:
+	if overlay.visible and (event.is_action_pressed("ui_cancel") or event.is_action_pressed("pause")):
+		_close_modals()
+		get_viewport().set_input_as_handled()
+
+func _input(event: InputEvent) -> void:
+	if _waiting_for.is_empty():
+		return
+	if event.is_action_pressed("ui_cancel"):
+		_waiting_for = ""
+		_binding_status.text = "Cancelled. Choose a control to change."
+		get_viewport().set_input_as_handled()
+		return
+	if not (event is InputEventKey or event is InputEventJoypadButton) or not event.pressed or event.is_echo():
+		return
+	get_viewport().set_input_as_handled()
+	var result := Controls.rebind(_waiting_for, event)
+	if result.is_empty():
+		_waiting_for = ""
+		_show_controls.call_deferred()
+	else:
+		_binding_status.text = result + ". Try another, or press Escape / Back."
+
+func _setting_toggle(col: VBoxContainer, text: String, key: String) -> void:
+	var row := HBoxContainer.new()
+	var label := UIKit.label(text, 20, UITheme.INK)
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(label)
+	var toggle := CheckButton.new()
+	toggle.custom_minimum_size = Vector2(64, 56)
+	toggle.tooltip_text = text
+	toggle.button_pressed = bool(GameState.settings.get(key, false))
+	toggle.toggled.connect(func(on: bool):
+		GameState.settings[key] = on
+		GameState.save_game()
+	)
+	row.add_child(toggle)
+	col.add_child(row)
+
+
+func _show_controls() -> void:
+	_open_modal("Controls", func(col: VBoxContainer):
+		_binding_status = UIKit.label("Choose Set, then press a key or controller button. Escape / Back cancels.", 18, UITheme.FADED)
+		_binding_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		col.add_child(_binding_status)
+		_setting_toggle(col, "Toggle turbo instead of holding", "toggle_turbo")
+		col.add_child(UIKit.label("Stick deadzone", 22))
+		var deadzone := HSlider.new()
+		deadzone.min_value = 0.05
+		deadzone.max_value = 0.5
+		deadzone.step = 0.01
+		deadzone.value = float(GameState.settings.get("stick_deadzone", 0.22))
+		deadzone.custom_minimum_size.y = 56
+		deadzone.value_changed.connect(func(value: float):
+			GameState.settings.stick_deadzone = value
+			Controls.apply_saved()
+			GameState.save_game()
+		)
+		col.add_child(deadzone)
+		for i in Controls.ACTIONS.size():
+			var action: String = Controls.ACTIONS[i]
+			var label := UIKit.label(Controls.LABELS[i] + ": " + Controls.binding_label(action), 18, UITheme.INK)
+			label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			col.add_child(label)
+			var button := UIKit.button("Set " + Controls.LABELS[i].to_lower())
+			button.pressed.connect(func():
+				_waiting_for = action
+				_binding_status.text = "Press a key or button for " + Controls.LABELS[i] + ". Escape / Back cancels."
+				modal_scroll.scroll_vertical = 0
+			)
+			col.add_child(button)
+		var reset := UIKit.button("Restore default controls")
+		reset.pressed.connect(func():
+			Controls.reset_bindings()
+			_show_controls()
 		)
 		col.add_child(reset)
 	)

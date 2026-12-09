@@ -21,6 +21,7 @@ config/icon="res://icon.svg"
 
 [autoload]
 GameState="*res://scripts/game_state.gd"
+Controls="*res://scripts/controls.gd"
 
 [display]
 
@@ -94,3 +95,11 @@ renderer/rendering_method.mobile="gl_compatibility"
 textures/vram_compression/import_etc2_astc=true
 anti_aliasing/quality/msaa_3d=1
 environment/defaults/default_clear_color=Color(0.909804, 0.866667, 0.752941, 1)
+
+[layer_names]
+3d_physics/layer_1="Buildings and traffic"
+3d_physics/layer_2="Park obstacles"
+3d_physics/layer_3="City boundary"
+
+[physics]
+common/physics_interpolation=true

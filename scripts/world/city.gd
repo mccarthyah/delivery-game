@@ -41,6 +41,10 @@ const PALETTE_ROOFS := [
 var pickup_spot := Vector2.ZERO
 var dropoff_spot := Vector2.ZERO
 
+var seed_value := 11
+var route_rng := RandomNumberGenerator.new()
+var landmarks: Array[Dictionary] = []
+const DISTRICTS := ["Old Town", "Market Quarter", "Depot District"]
 var _built := false
 ## Registry consumed by the camera rig (silhouettes) and traffic.
 var buildings: Array[Dictionary] = []
@@ -51,13 +55,15 @@ func _ready() -> void:
 		generate()
 
 
-func generate(seed_value: int = 11) -> void:
+func generate(world_seed: int = 11) -> void:
 	if _built:
 		return
 	_built = true
 	buildings.clear()
 	var rng := RandomNumberGenerator.new()
-	rng.seed = seed_value
+	seed_value = world_seed
+	rng.seed = world_seed
+	route_rng.seed = world_seed + 7919
 
 	# Roads end just outside the last cross street, so the grid reads as a
 	# coherent block of city rather than ribbons trailing into empty grass.
@@ -112,6 +118,7 @@ func generate(seed_value: int = 11) -> void:
 	_park_colliders()
 	_marker("P", pickup_spot, UITheme.TEAL)
 	_marker("D", dropoff_spot, UITheme.TERRACOTTA)
+	_build_landmarks()
 
 
 # --- layout ------------------------------------------------------------------
@@ -209,6 +216,9 @@ func _pick_height(rng: RandomNumberGenerator) -> float:
 
 func _building(base: Vector3, w: float, d: float, h: float, rng: RandomNumberGenerator) -> void:
 	var wall := Palette.pick(PALETTE_WALLS, rng)
+	var district := district_at(Vector2(base.x, base.z))
+	var tint: Color = {"Old Town": Color("d9b18f"), "Market Quarter": Color("91b9a9"), "Depot District": Color("8a9db6")}[district]
+	wall = wall.lerp(tint, 0.18)
 	var roof := Palette.pick(PALETTE_ROOFS, rng)
 	var bw := w - 0.8
 	var bd := d - 0.8
@@ -402,15 +412,15 @@ func next_route() -> void:
 	var previous := dropoff_spot
 	var half := bounds_half()
 	for attempt in 24:
-		pickup_spot = Vector2(-half.x + randi_range(1, north_south_roads - 2) * CELL,
-			-half.y + randi_range(1, east_west_roads - 2) * CELL)
+		pickup_spot = Vector2(-half.x + route_rng.randi_range(1, north_south_roads - 2) * CELL,
+			-half.y + route_rng.randi_range(1, east_west_roads - 2) * CELL)
 		if pickup_spot.distance_to(previous) >= CELL:
 			break
 	if pickup_spot.distance_to(previous) < CELL:
 		pickup_spot.x = -half.x + (1 if pickup_spot.x > 0 else north_south_roads - 2) * CELL
 	for attempt in 24:
-		dropoff_spot = Vector2(-half.x + randi_range(1, north_south_roads - 2) * CELL,
-			-half.y + randi_range(1, east_west_roads - 2) * CELL)
+		dropoff_spot = Vector2(-half.x + route_rng.randi_range(1, north_south_roads - 2) * CELL,
+			-half.y + route_rng.randi_range(1, east_west_roads - 2) * CELL)
 		if dropoff_spot.distance_to(pickup_spot) >= CELL * 1.5:
 			break
 	# Even the smallest map has a crossing away from the current pickup.
@@ -557,3 +567,34 @@ func street_point(p: Vector3) -> Vector3:
 	else:
 		z = near_z
 	return Vector3(x, 0.0, z)
+
+
+func district_at(point: Vector2) -> String:
+	var relative := (point.x + bounds_half().x) / (CELL * (north_south_roads - 1))
+	return DISTRICTS[clampi(int(relative * 3.0), 0, 2)]
+
+func _build_landmarks() -> void:
+	for index in 3:
+		var col := clampi(1 + int(float(index) * (north_south_roads - 3) / 2.0), 1, north_south_roads - 2)
+		var row := 1 if index != 1 else east_west_roads - 2
+		var spot := Vector3(-bounds_half().x + col * CELL + 3.8, 0.0, -bounds_half().y + row * CELL)
+		var landmark := Node3D.new()
+		landmark.name = "Landmark%d" % index
+		add_child(landmark)
+		landmark.position = spot
+		var mesh := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		box.size = Vector3(0.5, 5.0 + index, 0.5)
+		mesh.mesh = box
+		mesh.position.y = box.size.y * 0.5
+		mesh.material_override = Palette.mat([UITheme.TEAL, UITheme.GOLD, UITheme.TERRACOTTA][index])
+		landmark.add_child(mesh)
+		var sign := Label3D.new()
+		sign.text = DISTRICTS[index]
+		sign.position.y = box.size.y + 0.6
+		sign.font_size = 54
+		sign.pixel_size = 0.018
+		sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		sign.no_depth_test = false
+		landmark.add_child(sign)
+		landmarks.append({"name": DISTRICTS[index], "point": Vector2(spot.x, spot.z)})

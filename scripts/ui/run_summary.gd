@@ -26,6 +26,7 @@ func _ready() -> void:
 	var again := UIKit.button("Another day", true)
 	again.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/game.tscn"))
 	col.add_child(again)
+	again.call_deferred("grab_focus")
 	var menu := UIKit.button("Main menu", false)
 	menu.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/main_menu.tscn"))
 	col.add_child(menu)

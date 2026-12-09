@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="JobSpec" format=3]
+[ext_resource type="Script" path="res://scripts/data/job_spec.gd" id="1"]
+[resource]
+script = ExtResource("1")
+id = "fragile"
+display_name = "Fragile"
+description = "Avoid hard impacts for a care tip. Bicycle is ideal."
+preferred_tier = 1
+required_unlock = 1
+bonus_multiplier = 1.25
+deadline_multiplier = 0.0
+minimum_seconds = 0.0
+bonus_cash = 15

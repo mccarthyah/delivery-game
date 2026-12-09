@@ -14,6 +14,9 @@ var toasts: VBoxContainer
 var map: Control
 var hints: Label
 var _theme: Theme
+var _money_tween: Tween
+var _map_left := 0.0
+var _active_target := Vector2.ZERO
 var _fade := 1.0
 var _left: VBoxContainer
 var _right: VBoxContainer
@@ -105,6 +108,7 @@ func _ready() -> void:
 	# anchored Control resolves to literal coordinates near the top-left).
 	dest_label = _label("", 22, UITheme.INK)
 	dest_label.add_theme_font_override("font", UITheme.BOLD_FONT)
+	dest_label.add_theme_stylebox_override("normal", UITheme._box(UITheme.PAPER, UITheme.PAPER_DARK, 1, 8))
 	dest_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	dest_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	root.add_child(dest_label)
@@ -146,11 +150,19 @@ func _label(text: String, size: int, colour: Color) -> Label:
 # --- updates -----------------------------------------------------------------
 
 func set_money(amount: int) -> void:
-	money_label.text = "$" + _commas(amount)
+	var text := "$" + _commas(amount)
+	if money_label.text == text:
+		return
+	money_label.text = text
+	if _money_tween != null:
+		_money_tween.kill()
+	if bool(GameState.settings.get("reduce_motion", false)):
+		money_label.scale = Vector2.ONE
+		return
 	money_label.pivot_offset = money_label.size * 0.5
-	var tw := create_tween()
+	_money_tween = create_tween()
 	money_label.scale = Vector2(1.12, 1.12)
-	tw.tween_property(money_label, "scale", Vector2.ONE, 0.2)
+	_money_tween.tween_property(money_label, "scale", Vector2.ONE, 0.2)
 
 
 func set_deliveries(n: int) -> void:
@@ -271,7 +283,8 @@ func set_clock(text: String, fraction: float) -> void:
 
 
 func set_objective(text: String) -> void:
-	dest_label.text = text
+	if dest_label.text != text:
+		dest_label.text = text
 
 
 func toast(text: String, colour: Color = UITheme.INK) -> void:
@@ -314,8 +327,10 @@ func bind(city: City, player: Player) -> void:
 	_map_player = player
 
 
-func _process(_delta: float) -> void:
-	if map != null:
+func _process(delta: float) -> void:
+	_map_left -= delta
+	if map != null and _map_left <= 0.0:
+		_map_left = 0.1
 		map.queue_redraw()
 
 
@@ -342,6 +357,14 @@ func _draw_minimap(node: Control) -> void:
 		var z: float = -half.y + cell * i
 		var py := (z - eye.y) * sc + h * 0.5
 		node.draw_line(Vector2(0, py), Vector2(w, py), Color("d6c9b4"), 3.0)
+	# Route guidance connects the courier and active stop; ground rides follow streets.
+	var centre := Vector2(w, h) * 0.5
+	var dest := ((_active_target - eye) * sc + centre).clamp(Vector2.ONE * 5.0, Vector2(w, h) - Vector2.ONE * 5.0)
+	if _map_player.tier == 3:
+		node.draw_line(centre, dest.clamp(Vector2.ONE * 4.0, Vector2(w, h) - Vector2.ONE * 4.0), UITheme.GOLD, 3.0)
+	else:
+		var turn := Vector2(dest.x, centre.y)
+		node.draw_polyline(PackedVector2Array([centre, turn, dest]), UITheme.GOLD, 3.0)
 	# Job markers (clamped to the edge when off-map).
 	for m in [[_map_city.pickup_spot, UITheme.TEAL], [_map_city.dropoff_spot, UITheme.TERRACOTTA]]:
 		var pos := Vector2(m[0].x, m[0].y)
@@ -409,3 +432,17 @@ func _layout_readable_hud() -> void:
 	toasts.position = Vector2(canvas.x * 0.5 - toast_width * _unit * 0.5, toast_y * _unit)
 	_layout_bottom_text(_touch_mode)
 	_place_map(_touch_mode)
+
+
+func set_target(point: Vector2) -> void:
+	_active_target = point
+	if map != null:
+		map.queue_redraw()
+
+func set_device_hint(device: String) -> void:
+	if _touch_mode:
+		return
+	if device == "gamepad":
+		hints.text = "Stick move · %s turbo · %s ride · shoulders zoom · Start pause" % [Controls.binding_label("turbo", "gamepad"), Controls.binding_label("cycle_ride", "gamepad")]
+	else:
+		hints.text = "%s move · %s turbo · %s ride · Esc pause" % [Controls.binding_label("move_up", "keyboard"), Controls.binding_label("turbo", "keyboard"), Controls.binding_label("cycle_ride", "keyboard")]

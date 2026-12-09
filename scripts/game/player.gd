@@ -12,21 +12,23 @@ signal tier_applied(tier: int)
 const INK := Color("24202b")
 
 ## Per-tier movement + silhouette tuning.
-const TIERS := {
-	0: {"speed": 8.0, "accel": 34.0, "radius": 0.5, "height": 1.7, "turbo": 0.0,
-		"engine": false, "engine_hz": 0.0, "carry": 0.95, "inset": 0.05},
-	1: {"speed": 23.0, "accel": 26.0, "radius": 0.55, "height": 1.7, "turbo": 0.0,
-		"engine": false, "engine_hz": 0.0, "carry": 0.9, "inset": 0.05},
-	2: {"speed": 40.0, "accel": 20.0, "radius": 1.3, "height": 1.5, "turbo": 1.3,
-		"engine": true, "engine_hz": 95.0, "carry": 0.6, "inset": 0.04},
-	3: {"speed": 46.0, "accel": 30.0, "radius": 1.0, "height": 1.0, "turbo": 1.45,
-		"engine": true, "engine_hz": 220.0, "carry": 0.4, "inset": 0.03},
-	4: {"speed": 27.0, "accel": 13.0, "radius": 1.5, "height": 2.7, "turbo": 1.18,
-		"engine": true, "engine_hz": 70.0, "carry": 1.0, "inset": 0.06},
-}
+static var TIERS: Dictionary = DeliveryCatalog.movement_table()
+static var PAY_MULT: Array[float] = DeliveryCatalog.pay_table()
+signal hard_impact(speed_lost: float)
+var _impact_cooldown := 0.0
+var _turbo_latched := false
+var _turbo_wait_release := false
+var _feedback_tween: Tween
 
-## Delivery pay multiplier by tier (semis pay more per run).
-const PAY_MULT := [0.75, 1.0, 1.3, 1.6, 2.1]
+func feedback(amount := 0.12) -> void:
+	if bool(GameState.settings.get("reduce_motion", false)):
+		return
+	if _feedback_tween != null:
+		_feedback_tween.kill()
+	visual.scale = Vector3(1.0 + amount, 1.0 - amount, 1.0 + amount)
+	_feedback_tween = create_tween()
+	_feedback_tween.tween_property(visual, "scale", Vector3.ONE, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
 
 var tier: int = 1
 var speed := 20.0
@@ -68,6 +70,10 @@ func _ready() -> void:
 
 
 func apply_tier(new_tier: int) -> void:
+	_turbo_latched = false
+	if _feedback_tween != null:
+		_feedback_tween.kill()
+	visual.scale = Vector3.ONE
 	tier = clampi(new_tier, 0, 4)
 	var d: Dictionary = TIERS[tier]
 	speed = float(d["speed"])
@@ -104,6 +110,7 @@ func _physics_process(delta: float) -> void:
 	# which only says whether to read the controls (tests drive the body directly
 	# with input off).
 	if frozen:
+		_turbo_latched = false
 		velocity = Vector3.ZERO
 		move_and_slide()
 		return
@@ -118,14 +125,27 @@ func _physics_process(delta: float) -> void:
 		if dir.length() > 1.0:
 			dir = dir.normalized()
 	var boost := 1.0
-	if input_enabled and Input.is_action_pressed("turbo"):
+	if _turbo_wait_release and not Input.is_action_pressed("turbo"):
+		_turbo_wait_release = false
+	if input_enabled and not _turbo_wait_release and Input.is_action_just_pressed("turbo"):
+		_turbo_latched = not _turbo_latched
+	var boosting := _turbo_latched if bool(GameState.settings.get("toggle_turbo", false)) else Input.is_action_pressed("turbo")
+	if input_enabled and boosting and not _turbo_wait_release:
 		boost = float(TIERS[tier]["turbo"]) if float(TIERS[tier]["turbo"]) > 0.0 else 1.0
 	var target_vel := dir * speed * boost
 	var accel := float(TIERS[tier]["accel"])
+	if dir.length_squared() < 0.001 or velocity.dot(target_vel) < 0.0:
+		accel = float(TIERS[tier]["braking"])
+	_impact_cooldown = maxf(0.0, _impact_cooldown - delta)
 	velocity.x = move_toward(velocity.x, target_vel.x, accel * delta)
 	velocity.z = move_toward(velocity.z, target_vel.z, accel * delta)
 	velocity.y = 0.0
+	var before_move := velocity
 	move_and_slide()
+	var lost := before_move.length() - velocity.length()
+	if get_slide_collision_count() > 0 and lost > 9.0 and _impact_cooldown <= 0.0:
+		_impact_cooldown = 0.8
+		hard_impact.emit(lost)
 
 	var planar := Vector2(velocity.x, velocity.z)
 	if planar.length() > 0.5:
@@ -352,3 +372,8 @@ func _wheel(at: Vector3, radius: float) -> void:
 func _beam(start: Vector3, end: Vector3, radius: float, colour: Color) -> void:
 	var beam := _add_cyl(radius, start.distance_to(end), (start + end) * 0.5, colour)
 	beam.quaternion = Quaternion(Vector3.UP, (end - start).normalized())
+
+
+func clear_turbo() -> void:
+	_turbo_latched = false
+	_turbo_wait_release = true

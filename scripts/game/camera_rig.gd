@@ -53,6 +53,7 @@ var _fade: Dictionary = {}   # mesh -> fading overlay material
 
 
 func _ready() -> void:
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_to_group("camera_rig")
 	camera = $Camera3D
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
@@ -107,7 +108,7 @@ func bind_city(city: City) -> void:
 func _process(delta: float) -> void:
 	if target != null:
 		var want := _desired()
-		global_position = global_position.lerp(want, clampf(delta * follow_lerp, 0.0, 1.0))
+		global_position = global_position.lerp(want, 1.0 - exp(-delta * follow_lerp))
 	_update_timer -= delta
 	if _update_timer <= 0.0:
 		_update_timer = 0.06
@@ -116,14 +117,16 @@ func _process(delta: float) -> void:
 
 	if _shake > 0.0:
 		_shake = maxf(_shake - delta * 2.2, 0.0)
-		camera.h_offset = sin(Time.get_ticks_msec() * 0.09) * _shake * 0.3
-		camera.v_offset = cos(Time.get_ticks_msec() * 0.13) * _shake * 0.2
+		var strength := 0.0 if bool(GameState.settings.get("reduce_motion", false)) else float(GameState.settings.get("shake_strength", 0.65))
+		camera.h_offset = sin(Time.get_ticks_msec() * 0.09) * _shake * _shake * strength * 1.5
+		camera.v_offset = cos(Time.get_ticks_msec() * 0.13) * _shake * _shake * strength
 	else:
 		camera.h_offset = 0.0
 		camera.v_offset = 0.0
 
-	var want_zoom := _base_zoom * (1.0 + _speed_boost * 0.05)
-	_zoom = lerpf(_zoom, want_zoom, clampf(delta * 3.0, 0.0, 1.0))
+	var boost := 0.0 if bool(GameState.settings.get("reduce_motion", false)) else _speed_boost
+	var want_zoom := _base_zoom * (1.0 + boost * 0.05)
+	_zoom = lerpf(_zoom, want_zoom, 1.0 - exp(-delta * 3.0))
 	_fit_aspect()
 	_apply_camera(global_position)
 
@@ -158,7 +161,7 @@ func _desired() -> Vector3:
 	var lift := FOCUS_LIFT
 	if target.has_method("body_centre_height"):
 		lift = float(target.body_centre_height())
-	var eye := target.global_position + Vector3(0.0, lift, 0.0)
+	var eye := target.get_global_transform_interpolated().origin + Vector3(0.0, lift, 0.0)
 	var p := Vector2(eye.x, eye.z)
 	# The courier stays centred, including when it is at the city edge.
 	#

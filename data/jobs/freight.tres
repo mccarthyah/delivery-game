@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="JobSpec" format=3]
+[ext_resource type="Script" path="res://scripts/data/job_spec.gd" id="1"]
+[resource]
+script = ExtResource("1")
+id = "freight"
+display_name = "Freight"
+description = "Bulk cargo. Semi earns the haulage bonus."
+preferred_tier = 4
+required_unlock = 4
+bonus_multiplier = 1.55
+deadline_multiplier = 0.0
+minimum_seconds = 0.0
+bonus_cash = 25

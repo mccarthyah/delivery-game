@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="VehicleSpec" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/vehicle_spec.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Drone"
+description = "Over rooftops and traffic. Best for express; lower base pay."
+colour = Color(0.52, 0.36, 0.68, 1)
+unlock_cost = 1600
+speed = 40.0
+accel = 30.0
+braking = 48.0
+radius = 1.0
+height = 1.0
+turbo = 1.25
+engine = true
+engine_hz = 220.0
+carry = 0.4
+inset = 0.03
+pay_multiplier = 1.0
