@@ -422,11 +422,11 @@ func _show_help() -> void:
 			["01  COLLECT", "Head to the teal P ring. Parcels load automatically when you get close."],
 			["02  DELIVER", "Reach the terracotta D ring to get paid. Your next route appears after each delivery."],
 			["03  UPGRADE", "Keep earning to unlock the car, drone and semi. Switch rides with Tab or the Ride button."],
-			["ON A TOUCHSCREEN", "Use the left stick to steer. Hold TURBO to boost. Pinch with two fingers to zoom."],
-			["WITH A KEYBOARD", "WASD or arrows to move. Shift boosts powered rides. Mouse wheel zooms. Esc pauses."],
+			["ON A TOUCHSCREEN", "Use the left stick to steer. Hold BOOST to accelerate, or BRAKE to stop. Pinch with two fingers to zoom."],
+			["WITH A KEYBOARD", "WASD or arrows to move. Shift boosts powered rides. Space brakes. Mouse wheel zooms. Esc pauses."],
 			["CHOOSE YOUR JOB", "Standard favours the car, fragile favours the bicycle, express favours the drone, and freight favours the semi. Choose a ride before collecting; finish that parcel before switching."],
 			["EXTRA TIPS", "Express tips expire; fragile tips need a careful ride. Your base delivery pay is always protected. Follow the gold route on the minimap."],
-			["WITH A CONTROLLER", "Left stick or D-pad moves. A boosts, X changes ride, shoulders zoom, and Start pauses. Change bindings in Controls."],
+			["WITH A CONTROLLER", "Left stick or D-pad moves. A boosts, B brakes, X changes ride, shoulders zoom, and Start pauses. Change bindings in Controls."],
 			["YOUR WORKING DAY", "Free play has no time limit. Enable the timed day for a short shift; choose its length in Settings."],
 		]:
 			col.add_child(UIKit.label(tip[0], 18, UITheme.TEAL, true))
@@ -637,6 +637,19 @@ func _show_controls() -> void:
 		_binding_status = UIKit.label("Choose Set, then press a key or controller button. Escape / Back cancels.", 18, UITheme.FADED)
 		_binding_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		col.add_child(_binding_status)
+		var handling_note := UIKit.label("Point to steer turns bikes and vehicles into your chosen direction. Short stick movements drive slowly. Hold Brake to stop; release the stick to slow down. Point behind a stopped car or semi to reverse.", 18, UITheme.FADED)
+		handling_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		col.add_child(handling_note)
+		var handling := OptionButton.new()
+		handling.custom_minimum_size.y = 56
+		handling.add_item("Point to steer")
+		handling.add_item("Direct movement")
+		handling.select(1 if GameState.settings.get("handling", "steer") == "direct" else 0)
+		handling.item_selected.connect(func(index: int):
+			GameState.settings.handling = "direct" if index == 1 else "steer"
+			GameState.save_game()
+		)
+		col.add_child(handling)
 		_setting_toggle(col, "Toggle turbo instead of holding", "toggle_turbo")
 		col.add_child(UIKit.label("Stick deadzone", 22))
 		var deadzone := HSlider.new()

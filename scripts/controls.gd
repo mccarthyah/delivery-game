@@ -1,12 +1,20 @@
 extends Node
 ## Device-independent bindings, with protected Escape and controller menu buttons.
 signal device_changed(device: String)
-const ACTIONS := ["move_up", "move_down", "move_left", "move_right", "turbo", "cycle_ride", "pause", "zoom_in", "zoom_out"]
-const LABELS := ["Move up", "Move down", "Move left", "Move right", "Turbo", "Change ride", "Pause", "Zoom in", "Zoom out"]
+const ACTIONS := ["move_up", "move_down", "move_left", "move_right", "turbo", "cycle_ride", "pause", "zoom_in", "zoom_out", "brake"]
+const LABELS := ["Move up", "Move down", "Move left", "Move right", "Turbo", "Change ride", "Pause", "Zoom in", "Zoom out", "Brake"]
 var last_device := "keyboard"
 var _defaults := {}
+var touch_density := 1.0
+var touch_active := false
+var touch_vector := Vector2.ZERO
 
 func _ready() -> void:
+	if not InputMap.has_action("brake"):
+		InputMap.add_action("brake")
+	var brake_key := InputEventKey.new()
+	brake_key.physical_keycode = KEY_SPACE
+	InputMap.action_add_event("brake", brake_key)
 	_add_gamepad_defaults()
 	for action in ACTIONS:
 		_defaults[action] = InputMap.action_get_events(action).duplicate()
@@ -19,7 +27,7 @@ func _add_gamepad_defaults() -> void:
 		event.axis = pair[1]
 		event.axis_value = pair[2]
 		InputMap.action_add_event(pair[0], event)
-	for pair in [["move_up", JOY_BUTTON_DPAD_UP], ["move_down", JOY_BUTTON_DPAD_DOWN], ["move_left", JOY_BUTTON_DPAD_LEFT], ["move_right", JOY_BUTTON_DPAD_RIGHT], ["turbo", JOY_BUTTON_A], ["cycle_ride", JOY_BUTTON_X], ["pause", JOY_BUTTON_START], ["zoom_in", JOY_BUTTON_RIGHT_SHOULDER], ["zoom_out", JOY_BUTTON_LEFT_SHOULDER]]:
+	for pair in [["move_up", JOY_BUTTON_DPAD_UP], ["move_down", JOY_BUTTON_DPAD_DOWN], ["move_left", JOY_BUTTON_DPAD_LEFT], ["move_right", JOY_BUTTON_DPAD_RIGHT], ["turbo", JOY_BUTTON_A], ["cycle_ride", JOY_BUTTON_X], ["pause", JOY_BUTTON_START], ["zoom_in", JOY_BUTTON_RIGHT_SHOULDER], ["zoom_out", JOY_BUTTON_LEFT_SHOULDER], ["brake", JOY_BUTTON_B]]:
 		var event := InputEventJoypadButton.new()
 		event.device = -1
 		event.button_index = pair[1]
@@ -132,3 +140,11 @@ func binding_label(action: String, device := "all") -> String:
 			var names := {JOY_BUTTON_A: "A / Cross", JOY_BUTTON_B: "B / Circle", JOY_BUTTON_X: "X / Square", JOY_BUTTON_Y: "Y / Triangle", JOY_BUTTON_START: "Start", JOY_BUTTON_LEFT_SHOULDER: "LB / L1", JOY_BUTTON_RIGHT_SHOULDER: "RB / R1", JOY_BUTTON_DPAD_UP: "D-pad up", JOY_BUTTON_DPAD_DOWN: "D-pad down", JOY_BUTTON_DPAD_LEFT: "D-pad left", JOY_BUTTON_DPAD_RIGHT: "D-pad right"}
 			labels.append(names.get(event.button_index, "Pad %d" % (event.button_index + 1)))
 	return " / ".join(labels)
+
+
+func movement_vector() -> Vector2:
+	# Touch is already filtered radially; applying InputMap's deadzone again
+	# would erase the fine-speed range close to the centre.
+	if touch_active:
+		return touch_vector
+	return Input.get_vector("move_left", "move_right", "move_up", "move_down")

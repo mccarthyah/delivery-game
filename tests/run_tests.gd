@@ -559,7 +559,7 @@ func _test_touch_controls() -> bool:
 	_check(touch.get_node("Root/Cluster/Ride") != null, "ride button is built")
 	_check(touch.get_node("Root/Cluster/Pause") != null, "pause button is built")
 	# The hit boxes must not overlap, or the first match swallows the other.
-	var buttons := ["Ride", "Pause", "Turbo"]
+	var buttons := ["Ride", "Pause", "Turbo", "Brake"]
 	var overlap := ""
 	for i in buttons.size():
 		for j in range(i + 1, buttons.size()):
@@ -568,32 +568,11 @@ func _test_touch_controls() -> bool:
 			if Rect2(a.global_position, a.size).intersects(Rect2(b.global_position, b.size)):
 				overlap += "%s/%s " % [buttons[i], buttons[j]]
 	_check(overlap == "", "touch buttons do not overlap (%s)" % overlap)
-	# The pad is a square box with the circle drawn inside it as decoration. The
-	# buttons fill the square (a 2-over-1 grid), which is deliberately *bigger*
-	# than the circle could hold: packing three squares into a circle caps the
-	# side at 0.733R, the square grid reaches 0.983R. So the buttons are allowed
-	# - expected - to poke past the drawn rim, and the checks below measure the
-	# box, not the circle.
-	var pad_node: Control = touch.get_node("Root/Cluster")
-	var pad_box: float = minf(pad_node.size.x, pad_node.size.y)
-	var pad_mid: Vector2 = pad_node.global_position + pad_node.size * 0.5
-	var outside := ""
-	for n in ["Ride", "Pause", "Turbo"]:
-		var c: Control = touch.get_node("Root/Cluster/" + n)
-		var ctr: Vector2 = c.global_position + c.size * 0.5
-		# Axis-aligned squares: inside the box if their corners are.
-		var half := c.size.x * 0.5
-		if absf(ctr.x - pad_mid.x) + half > pad_box * 0.5 + 0.5 \
-				or absf(ctr.y - pad_mid.y) + half > pad_box * 0.5 + 0.5:
-			outside += n + " "
-	_check(outside == "", "buttons stay inside the square pad (%s)" % outside)
-	# Fill: the grid should use most of the box. Side/box near 0.5 is healthy
-	# (two across plus a gap); a drop towards 0.36 means something regressed to
-	# the old circle packing.
-	var btn_side: float = (touch.get_node("Root/Cluster/Ride") as Control).size.x
-	var fill: float = btn_side / pad_box
-	_check(fill > 0.44, "buttons fill the square pad (%.2f of its side, ideal 0.48)" % fill)
-
+	# Every actual hit target must stay on screen, including the two header controls.
+	var screen := Rect2(Vector2.ZERO, game.get_viewport().get_visible_rect().size)
+	for name in buttons:
+		var button: Control = touch.get_node("Root/Cluster/" + name)
+		_check(screen.encloses(button.get_global_rect()), name + " hit target stays on screen")
 	# The stick must sit in the bottom-left quadrant and the cluster in the
 	# bottom-right, clear of each other, at whatever the viewport is.
 	var size: Vector2 = game.get_viewport().get_visible_rect().size
@@ -609,7 +588,7 @@ func _test_touch_controls() -> bool:
 	if css_k > 0.05:
 		var stick_css := stick.size.x * css_k
 		var ride_css: float = (touch.get_node("Root/Cluster/Ride") as Control).size.x * css_k
-		_check(stick_css >= 130.0, "stick is thumb-sized on this screen (%.0f CSS px)" % stick_css)
+		_check(stick_css >= 100.0, "stick is thumb-sized on this screen (%.0f CSS px)" % stick_css)
 		# The stick replaced the D-pad and is deliberately the dominant control on
 		# the left, so the old 320 cap (sized for the 260-unit D-pad) is gone.
 		# Bound it by the screen instead: a quarter of the short side is already
@@ -617,26 +596,9 @@ func _test_touch_controls() -> bool:
 		_check(stick_css <= minf(size.x, size.y) * 0.5,
 			"stick leaves at least half the short side free (%.0f CSS px)" % stick_css)
 		_check(ride_css >= 48.0, "action buttons meet the 48px touch target (%.0f CSS px)" % ride_css)
-		# The D-pad must be four separate buttons. The first version drew four
-		# boxes offset by half a cell each, which overlapped by a quarter of a
-		# cell in the middle: it read as one block with seams through it.
-		var rects: Dictionary = touch.dpad_rects()
-		# Every pair, including the perpendicular ones: the first version only
-		# cleared the same-axis pairs and still overlapped at the corners.
-		var worst := 1e9
-		var keys: Array = rects.keys()
-		for i in keys.size():
-			for j in range(i + 1, keys.size()):
-				var a: Rect2 = rects[keys[i]]
-				var b2: Rect2 = rects[keys[j]]
-				# Clearance along each axis; a pair is separated if either is > 0.
-				var clear_x: float = maxf(a.position.x - b2.end.x, b2.position.x - a.end.x)
-				var clear_y: float = maxf(a.position.y - b2.end.y, b2.position.y - a.end.y)
-				worst = minf(worst, maxf(clear_x, clear_y))
-		_check(worst > 6.0, "D-pad buttons never overlap (%.0f CSS px closest gap)" % worst)
-		var btn_css: float = (rects["move_up"] as Rect2).size.x * css_k
-		_check(btn_css >= 56.0, "each D-pad button is a real target (%.0f CSS px)" % btn_css)
-		_check(ride_css >= 60.0, "action buttons are comfortably tappable (%.0f CSS px)" % ride_css)
+		var brake_css: float = touch.get_node("Root/Cluster/Brake").size.x * css_k
+		var boost_css: float = touch.get_node("Root/Cluster/Turbo").size.x * css_k
+		_check(brake_css >= 60.0 and boost_css >= 60.0, "brake and boost remain comfortably tappable")
 
 	# The pads sit in the lower corners but are deliberately lifted off the
 	# bottom edge, so "bottom" here means the lower half, not flush to the

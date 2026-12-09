@@ -34,6 +34,23 @@ takings on your next set of wheels.
   the courier keeps a readable outline in the open. HUD text and controls adapt
   to phone screens, including portrait layouts.
 
+## Controls revision
+
+The default point-to-steer model now preserves analogue stick travel: small movements creep,
+full travel cruises. Bikes, cars and semis have separate turning rates; walking and the drone
+remain free-moving. Vehicles slow for sharp corners, and cars/semis reverse at parking speed
+when you point behind them after stopping. Cruise speeds are calmer than the earlier build.
+
+On touchscreens, a smaller 112–156-point stick sits at the left. Labelled **BRAKE** and **BOOST**
+buttons sit at the right, with **Ride** and **Pause** in the header. Sizes account for screen density.
+Keyboard **Space** and controller **B/Circle** brake; **Shift** and **A/Cross** boost.
+
+Pause offers **Point to steer** and **Direct movement** so both can be compared on the same route.
+The preference also appears under Controls and survives a restart. Automated checks cover
+partial-stick speeds, bounded turns, reverse, braking and Retina-sized touch targets. A playtest
+still decides which handling feels right. The control pass passes 208 functional and 110 development
+checks, plus the eight-size layout sweep and focused small-phone/landscape overlap checks.
+
 ## Development update
 
 - Standard, express, fragile and freight jobs alternate after an introductory standard delivery.
@@ -154,7 +171,8 @@ docs/preview/      rendered preview images
 | Input | Action |
 | --- | --- |
 | WASD / arrows | drive |
-| Shift | turbo (car, drone, semi) |
+| Shift | boost (car, drone, semi) |
+| Space | brake |
 | Tab | cycle rides |
 | Mouse wheel | zoom |
 | Esc | pause |
@@ -168,9 +186,9 @@ browser with no keyboard:
 | Touch | Action |
 | --- | --- |
 | Stick (left) | steer; slide from the centre, with a small deadzone |
-| **TURBO** (right, lowest) | hold to boost |
-| Bike button | cycle rides |
-| Pause button | pause / resume |
+| **BRAKE / BOOST** (bottom right) | hold to brake or boost |
+| Ride button (header) | cycle rides |
+| Pause button (header) | pause / resume |
 | Pinch with two fingers | zoom (fingers on the pads are ignored) |
 
 Look points the pads handle:
@@ -181,8 +199,8 @@ Look points the pads handle:
   to developers through `touch.input_mode = "dpad"`;
 - the pad is sized from the *window*, not the canvas. A 390x844 phone gets a
   1600x3462 stretch canvas, so a size fixed in canvas units drew a quarter-size
-  control; it now measures the real screen (182px pad, 64px buttons on a
-  phone - well clear of the 48px accessibility floor). If a release ever gets lost
+  control; it now measures the real screen (112–156-point stick, 64-point pedals and 48-point
+  header actions, with display-density correction). If a release ever gets lost
   (window blur, app switch, a swallowed `touchcancel`) the pad releases itself
   rather than pinning the courier in motion;
 - the HUD lifts its bottom line and stacks the minimap above the cluster so

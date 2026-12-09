@@ -28,8 +28,8 @@ var _right: VBoxContainer
 var _unit := 1.0
 var _header_bg: ColorRect
 
-const HINTS_DESKTOP := "WASD move   ·   Shift turbo   ·   Tab change ride   ·   wheel zoom   ·   Esc pause"
-const HINTS_TOUCH := "Stick to drive   ·   TURBO holds a boost   ·   Ride switches wheels"
+const HINTS_DESKTOP := "WASD move   ·   Shift boost / Space brake   ·   Tab change ride   ·   wheel zoom   ·   Esc pause"
+const HINTS_TOUCH := "Stick to drive   ·   BOOST to accelerate / BRAKE to stop   ·   Ride switches wheels"
 
 const MAP_SIZE := 196.0
 ## Pad footprint, reported by the touch layer so the HUD never guesses wrong
@@ -134,6 +134,7 @@ func _ready() -> void:
 	toasts.position = Vector2(-300, 70)
 	toasts.custom_minimum_size = Vector2(600, 0)
 	toasts.add_theme_constant_override("separation", 8)
+	toasts.minimum_size_changed.connect(_toast_layout_changed)
 	root.add_child(toasts)
 	get_viewport().size_changed.connect(_layout_readable_hud)
 	_layout_readable_hud()
@@ -184,8 +185,7 @@ func set_safe_bottom(units: float) -> void:
 func set_pad_footprint(height: float) -> void:
 	pad_height = height
 	if _touch_mode:
-		_layout_bottom_text(true)
-		_place_map(true)
+		_layout_readable_hud()
 
 
 ## Touch devices get no keyboard hint, and the bottom text has to lift clear of
@@ -194,6 +194,7 @@ func set_pad_footprint(height: float) -> void:
 func set_touch_mode(on: bool) -> void:
 	_touch_mode = on
 	hints.text = HINTS_TOUCH if on else HINTS_DESKTOP
+	_layout_readable_hud()
 	hints.visible = not on and get_viewport().get_visible_rect().size.x > get_viewport().get_visible_rect().size.y
 	_layout_bottom_text(on)
 	_place_map(on)
@@ -223,6 +224,8 @@ func _layout_bottom_text(touch: bool) -> void:
 	var obj_w := minf(vis_short * 1.45, maxf(vis.x - inset * 2.0, 240.0))
 	var band := 104.0 if vis.x >= vis.y else (250.0 if clock_box.visible else 180.0)
 	var obj_y := band * _unit + _header_gap()
+	if toasts != null and toasts.get_child_count() > 0:
+		obj_y = maxf(obj_y, toasts.position.y + toasts.get_combined_minimum_size().y * _unit + 8.0 * _unit)
 	dest_label.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	dest_label.position = Vector2((vis.x - obj_w) * 0.5, obj_y)
 	dest_label.size = Vector2(obj_w, vis_short * 0.12)
@@ -258,6 +261,16 @@ func _place_map(touch: bool) -> void:
 	var map_size := minf(156.0 * _unit, get_viewport().get_visible_rect().size.x * 0.28)
 	map.custom_minimum_size = Vector2.ONE * map_size
 	map.size = Vector2.ONE * map_size
+	var vis := get_viewport().get_visible_rect().size
+	if touch and vis.x > vis.y * 1.75:
+		# On short landscape screens, place the map explicitly below the objective
+		# and above the two pedals, rather than lifting it into the header.
+		map_size = minf(map_size, vis.y * 0.20)
+		map.custom_minimum_size = Vector2.ONE * map_size
+		map.size = Vector2.ONE * map_size
+		map.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		map.position = Vector2(vis.x - map_size - margin, dest_label.position.y + dest_label.size.y + 10.0 * _unit)
+		return
 	var top := -map_size - margin
 	if touch:
 		# Clear the pads and the bottom inset (home indicator / browser bar).
@@ -399,7 +412,9 @@ func _layout_readable_hud() -> void:
 	var canvas := get_viewport().get_visible_rect().size
 	var window := DisplayServer.window_get_size()
 	var physical_width := maxf(1.0, float(window.x))
-	_unit = 1.0 if DisplayServer.get_name() == "headless" else canvas.x / physical_width * clampf(physical_width / 1000.0, 0.85, 1.15)
+	var density := Controls.touch_density if _touch_mode else 1.0
+	var logical_width := physical_width / density
+	_unit = 1.0 if DisplayServer.get_name() == "headless" else canvas.x / logical_width * clampf(logical_width / 1000.0, 0.85, 1.15)
 	_header_bg.size = Vector2(canvas.x, (250.0 if clock_box.visible else 180.0) * _unit if canvas.x < canvas.y else 104.0 * _unit)
 	_left.scale = Vector2.ONE * _unit
 	var edge := _edge_units()
@@ -409,6 +424,14 @@ func _layout_readable_hud() -> void:
 	# measured width is used, so a longer ride name cannot push it off-screen.
 	var ride_w := _right.size.x * _unit
 	_right.position = Vector2(canvas.x - ride_w - edge, edge)
+	_right.get_child(0).visible = not (_touch_mode and canvas.x < canvas.y)
+	if _touch_mode:
+		var pixel := 1.0 if DisplayServer.get_name() == "headless" else canvas.x / physical_width * density
+		if canvas.x < canvas.y:
+			_right.position.y = edge + 62.0 * pixel
+		else:
+			_right.position.x -= 116.0 * pixel
+
 	clock_box.scale = Vector2.ONE * _unit
 	# Portrait stacks the clock under the money row; landscape has room beside it.
 	var clock_y := edge + canvas.y * 0.085 if canvas.x < canvas.y else edge
@@ -446,3 +469,10 @@ func set_device_hint(device: String) -> void:
 		hints.text = "Stick move · %s turbo · %s ride · shoulders zoom · Start pause" % [Controls.binding_label("turbo", "gamepad"), Controls.binding_label("cycle_ride", "gamepad")]
 	else:
 		hints.text = "%s move · %s turbo · %s ride · Esc pause" % [Controls.binding_label("move_up", "keyboard"), Controls.binding_label("turbo", "keyboard"), Controls.binding_label("cycle_ride", "keyboard")]
+
+
+func _toast_layout_changed() -> void:
+	if dest_label != null and hints != null:
+		_layout_bottom_text(_touch_mode)
+		if map != null:
+			_place_map(_touch_mode)

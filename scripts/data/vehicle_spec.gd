@@ -8,6 +8,8 @@ extends Resource
 @export var speed := 23.0
 @export var accel := 26.0
 @export var braking := 40.0
+@export var turn_rate := 5.0
+@export var reverse_speed := 0.0
 @export var radius := 0.55
 @export var height := 1.7
 @export var turbo := 0.0
@@ -19,4 +21,4 @@ extends Resource
 func movement() -> Dictionary:
 	return {"speed": speed, "accel": accel, "braking": braking, "radius": radius,
 		"height": height, "turbo": turbo, "engine": engine, "engine_hz": engine_hz,
-		"carry": carry, "inset": inset}
+		"carry": carry, "inset": inset, "turn_rate": turn_rate, "reverse_speed": reverse_speed}

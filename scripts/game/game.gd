@@ -444,6 +444,17 @@ func _open_pause() -> void:
 	var seed_label := UIKit.label("City seed: %d" % world_seed, 17, UITheme.FADED)
 	seed_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(seed_label)
+	var handling := OptionButton.new()
+	handling.add_item("Point to steer")
+	handling.add_item("Direct movement")
+	handling.custom_minimum_size.y = 56
+	handling.select(1 if GameState.settings.get("handling", "steer") == "direct" else 0)
+	handling.item_selected.connect(func(index: int):
+		GameState.settings.handling = "direct" if index == 1 else "steer"
+		GameState.save_game()
+	)
+	box.add_child(handling)
+
 	var menu := UIKit.button("Main menu", false)
 	menu.pressed.connect(_to_menu)
 	box.add_child(menu)
@@ -464,7 +475,7 @@ func _layout_pause() -> void:
 	frame.scale = Vector2.ONE * factor
 	frame.size = canvas / factor
 	var card_width := minf(480.0, frame.size.x - 32)
-	var card_height := minf(340.0, frame.size.y - 32)
+	var card_height := minf(410.0, frame.size.y - 32)
 	card.position = (frame.size - Vector2(card_width, card_height)) * 0.5
 	card.size = Vector2(card_width, card_height)
 
@@ -524,3 +535,9 @@ func _payout_label(pay: int) -> void:
 		tween.tween_property(label, "position:y", label.position.y + 3.0, 0.9).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	tween.tween_property(label, "modulate:a", 0.0, 0.9)
 	tween.chain().tween_callback(label.queue_free)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if paused and not ending and event.is_action_pressed("ui_cancel"):
+		_toggle_pause()
+		get_viewport().set_input_as_handled()

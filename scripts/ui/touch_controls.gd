@@ -1,19 +1,8 @@
 extends CanvasLayer
-## On-screen controls for touch devices: a thumb stick on the bottom left that
-## steers, and turbo / ride / pause buttons on the bottom right.
-##
-## The stick and turbo write the normal `move_*` / `turbo` actions, so the
-## player, camera and game code stay input-agnostic and a keyboard (or a phone
-## with a keyboard case) still works alongside. Ride and pause are emitted as
-## signals, so the game calls exactly the same handlers the keys do.
-##
-## Layout: the stick is a fixed pad (no "anywhere on the screen" stick) so the
-## HUD's bottom-centre objective line and the minimap stay readable, and the
-## buttons sit in a thumb arc rather than a column.
-##
-## Camera: pinch anywhere that is not a pad to zoom (the same 0.55-1.8 range the
-## wheel uses). Pad fingers are excluded, so steering with one thumb never
-## blocks a pinch with the other.
+## Analogue steering under the left thumb, labelled Brake/Boost under the right.
+## Ride and Pause remain in the header. Pinch fingers never include owned controls.
+## Touch strength is preserved through the shared action map; Controls also reads
+## the radially filtered vector directly so fine movement has only one deadzone.
 
 signal ride_pressed
 signal pause_pressed
@@ -44,7 +33,7 @@ var _holding := {}
 var _dpad := {}
 const ACTION_BUTTON := 88.0
 const TURBO_SIZE := 104.0
-## The right-hand pad is a disc, matching the stick on the left. Its radius is a
+## Reference geometry used only during construction; responsive layout follows. Its radius is a
 ## share of the stick radius so the two pads read as a matched pair, and the
 ## three buttons are laid out on an arc inside it. This replaced a square
 ## cluster whose buttons sat in a column and spilled outside the wheel arc.
@@ -64,6 +53,8 @@ var _stick_finger := -1
 var _stick_vec := Vector2.ZERO
 var _turbo: Control
 var _turbo_finger := -1
+var _brake: Control
+var _brake_finger := -1
 var _ride: Control
 var _pause: Control
 
@@ -153,9 +144,7 @@ func _ready() -> void:
 	_stick_base.add_child(_stick_knob)
 	_center_knob()
 
-	# Right thumb pad: one disc, matching the stick on the left, with ride and
-	# pause on its upper arc and turbo low and centred. _layout_pads positions
-	# the buttons; this only has to create them and draw the disc.
+	# Shared group for the thumb buttons and the two independent header actions.
 	var cluster := Control.new()
 	cluster.name = "Cluster"
 	cluster.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -174,6 +163,10 @@ func _ready() -> void:
 	_turbo.name = "Turbo"
 	_turbo.draw.connect(_draw_turbo.bind(_turbo))
 	cluster.add_child(_turbo)
+	_brake = _action_button(TURBO_SIZE)
+	_brake.name = "Brake"
+	_brake.draw.connect(_draw_brake.bind(_brake))
+	cluster.add_child(_brake)
 
 	_ride = _action_button(ACTION_BUTTON)
 	_ride.name = "Ride"
@@ -201,13 +194,13 @@ func _ready() -> void:
 ## fraction of it is a fraction of the physical screen on any device).
 ##
 ## PAD_SCREEN_SHARE is the stick's diameter as a share of the short screen side.
-const PAD_SCREEN_SHARE := 0.46
+const PAD_SCREEN_SHARE := 0.32
 ## The pads sit *above* the bottom edge rather than touching it. Anchored flush
 ## to the bottom, a browser's dynamic toolbar, an iOS home indicator or the
 ## rounded corner of a phone clips them - and on the web the canvas is the full
 ## window, so "flush to the canvas" is not "flush to the visible screen".
 ## As a share of the short screen side so it scales with the device.
-const BOTTOM_LIFT := 0.10
+const BOTTOM_LIFT := 0.04
 const MIN_PIXELS_PER_UNIT := 0.05
 const MAX_SCALE_LIMIT := 2.6
 ## Comfortable touch target, in window pixels. 48 is the hard accessibility
@@ -232,45 +225,19 @@ const MAX_STICK := 260.0   # design diameter in px
 func _apply_scale() -> void:
 	var win := get_window().size
 	var vis := get_viewport().get_visible_rect().size
-	if win.x <= 1 or win.y <= 1 or vis.x <= 1.0 or vis.y <= 1.0:
+	if vis.x <= 1.0 or vis.y <= 1.0:
 		return
-	# Stretching is uniform, so either axis gives canvas units -> window pixels.
 	var per_unit := minf(float(win.x) / vis.x, float(win.y) / vis.y)
-	if per_unit <= 0.0:
-		return
-	# A window that is a tiny fraction of its own canvas is a transient (a
-	# resize in progress, or a headless harness), not a device: sizing off it
-	# would blow the pads up. Keep the last good scale until it settles.
 	if per_unit < MIN_PIXELS_PER_UNIT:
-		return
-	var want := minf(minf(win.x, win.y) * PAD_SCREEN_SHARE, MAX_STICK)
-	# Limits, in canvas units:
-	#  - width: the two pads share the bottom row, so each gets about a third of
-	#    the canvas width, or they collide on a narrow phone;
-	#  - height: the pads no longer sit on the bottom edge, so the lift comes out
-	#    of the room they can occupy. Without this a wide, shallow canvas (a
-	#    landscape phone, or the web canvas filling a browser window) pushes the
-	#    pads off the bottom instead of shrinking them.
-	# Both pads plus their margins and a thumb-width gutter must fit across the
-	# width. A pad box is 2*STICK_RADIUS + PAD_BOX_PAD (the margin baked into
-	# stick_radius), and there are two margins outside them, so the pair costs
-	# 4*STICK_RADIUS + 4*PAD_BOX_PAD plus the gutter. Solving that for the scale
-	# gives the width limit directly, instead of dividing the width by a magic
-	# number that silently let the pads overlap on a narrow screen.
-	var room_x := maxf(vis.x - _pad_gutter(vis), 1.0)
-	# One box has to fit above the lift, with a matching gap at the top so the
-	# pads do not look pinned to the header.
-	var room_y := maxf(vis.y - _bottom_lift() - PAD_BOX_PAD * _scale, 1.0)
-	var pair_units := 4.0 * STICK_RADIUS + 4.0 * PAD_BOX_PAD
-	var want_scale_fit := minf(minf(want / (STICK_RADIUS * 2.0 * per_unit),
-			room_x / pair_units), room_y / (STICK_RADIUS * 2.0))
-	var want_scale := want_scale_fit
-	# A phone is ~0.24 window px per canvas unit; a desktop is ~1. Anything far
-	# below that is a broken measurement, not a very small phone.
-	if want_scale > MAX_SCALE_LIMIT:
-		return
-	_scale = clampf(want_scale, 0.85, MAX_SCALE_LIMIT)
+		per_unit = 1.0 # Stable fallback for headless tests and transient resizes.
+	var density := 1.0 if DisplayServer.get_name() == "headless" else maxf(1.0, DisplayServer.screen_get_scale())
+	Controls.touch_density = density
+	var metrics := layout_metrics(vis * per_unit, density)
+	var diameter: float = metrics.stick
+	if input_mode == "dpad":
+		diameter = maxf(diameter, 192.0 * density)
 	_per_unit = per_unit
+	_scale = diameter / ((STICK_RADIUS * 2.0 + PAD_BOX_PAD) * per_unit)
 	_layout_pads()
 
 
@@ -304,13 +271,13 @@ func _bottom_lift() -> float:
 func _layout_pads() -> void:
 	if _stick_base == null:
 		return
-	var r := STICK_RADIUS * _scale
-	var pad := r * 2.0 + PAD_BOX_PAD * _scale
-	var margin := PAD_BOX_PAD * _scale
-	# Lifted off the bottom so a home indicator, a browser toolbar or a rounded
-	# corner cannot clip the pad.
-	var lift := _bottom_lift()
-	# Stick, bottom left.
+	var pad := (STICK_RADIUS * 2.0 + PAD_BOX_PAD) * _scale
+	var pixel := Controls.touch_density / maxf(_per_unit, 0.001)
+	var vis := get_viewport().get_visible_rect().size
+	var margin := maxf(12.0 * pixel, minf(vis.x, vis.y) * 0.051)
+	var lift := maxf(12.0 * pixel, _bottom_lift())
+	_stick_base.custom_minimum_size = Vector2.ONE * pad
+	_stick_base.size = Vector2.ONE * pad
 	_stick_base.offset_left = margin
 	_stick_base.offset_right = margin + pad
 	_stick_base.offset_top = -lift - pad
@@ -318,71 +285,34 @@ func _layout_pads() -> void:
 	_stick_base.pivot_offset = _stick_base.size * 0.5
 	_stick_knob.custom_minimum_size = Vector2(KNOB_SIZE, KNOB_SIZE) * _scale
 	_stick_knob.size = _stick_knob.custom_minimum_size
-	_stick_knob.pivot_offset = _stick_knob.size * 0.5
 	_center_knob()
-
-	# Right pad: a disc the same order of size as the stick, with the three
-	# buttons on an arc inside it. The disc takes the *whole* box, so the rim is
-	# the hit region's rim and nothing spills outside it.
+	# Only Brake and Boost live under the right thumb. Ride/Pause sit in the
+	# header. Children may draw outside this mouse-ignoring group; no large pad.
 	var cluster: Control = _pause.get_parent()
-	# Match the stick's *visible* circle. stick_radius() is the pad box radius,
-	# which carries the margin, so using it directly made the right disc about
-	# 6% larger than the left one.
-	var disc := maxf(stick_radius() - 15.0 * _scale, 60.0) * RIGHT_PAD_SHARE
-	var box := disc * 2.0
-	cluster.offset_left = -box - margin
+	var side := 64.0 * pixel
+	var gap := 10.0 * pixel
+	var box := Vector2(side * 2.0 + gap, side)
+	cluster.custom_minimum_size = box
+	cluster.size = box
+	cluster.offset_left = -box.x - margin
 	cluster.offset_right = -margin
-	cluster.offset_top = -lift - box
+	cluster.offset_top = -lift - box.y
 	cluster.offset_bottom = -lift
-	cluster.custom_minimum_size = Vector2(box, box)
-	cluster.size = Vector2(box, box)
+	for button in [_brake, _turbo]:
+		button.custom_minimum_size = Vector2.ONE * side
+		button.size = Vector2.ONE * side
+		button.position = Vector2.ZERO if button == _brake else Vector2(side + gap, 0)
+		button.queue_redraw()
+	var toolbar_side := 48.0 * pixel
+	var toolbar_gap := 8.0 * pixel
+	var header_y := margin - (vis.y - lift - box.y)
+	for button in [_ride, _pause]:
+		button.custom_minimum_size = Vector2.ONE * toolbar_side
+		button.size = Vector2.ONE * toolbar_side
+		var x := box.x - toolbar_side if button == _pause else box.x - toolbar_side * 2.0 - toolbar_gap
+		button.position = Vector2(x, header_y)
+		button.queue_redraw()
 	cluster.queue_redraw()
-
-	# Three buttons in a 2-over-1 grid filling the square pad box. An earlier
-	# revision packed them inside the drawn circle, which cost a third of the
-	# available size: packing three squares into a circle caps the side at
-	# 0.733R, while the same three in the square the circle is drawn in reach
-	# 0.983R - 34% larger buttons for the identical footprint. The circle is a
-	# decoration, so it no longer dictates the button size.
-	#
-	#   b | g | b
-	#     b (centred)
-	# with g a small share of the box so the buttons do not touch.
-	const GRID_GAP := 0.035      # gap, as a share of the box side
-	var gap := box * GRID_GAP
-	# Two cells plus the gap fill the box exactly, so a cell centre sits
-	# (cell + gap)/2 from the middle - not cell + gap/2, which overshot by half
-	# a button and pushed the upper pair outside the pad entirely.
-	var cell := (box - gap) * 0.5
-	var col := (cell + gap) * 0.5
-	var row := (cell + gap) * 0.5
-	var radius := disc
-	var ring := col
-	var pts := [Vector2(-col, -row), Vector2(col, -row), Vector2(0.0, row)]
-	var fitted := cell
-	# A real thumb target, but never above what fits: on a very small screen a
-	# slightly cramped button still beats one that spills out of the pad.
-	var floor_px := minf(MIN_TARGET_PX / maxf(_per_unit, 0.001), fitted)
-	var action := clampf(fitted, floor_px, fitted)
-	var turbo := action
-	var c := Vector2(box, box) * 0.5
-	var place := {
-		_ride: c + pts[0],
-		_pause: c + pts[1],
-		_turbo: c + pts[2],
-	}
-	# Order matters. custom_minimum_size must be settled before size (Godot
-	# clamps size up to the minimum), and position last, because a Control whose
-	# minimum grows gets re-positioned by the parent. Setting position before the
-	# minimum was final left Pause outside the disc entirely.
-	for b in place:
-		var ctrl: Control = b
-		var side := turbo if ctrl == _turbo else action
-		ctrl.custom_minimum_size = Vector2(side, side)
-		ctrl.size = Vector2(side, side)
-		ctrl.pivot_offset = Vector2(side, side) * 0.5
-		ctrl.position = (place[ctrl] as Vector2) - Vector2(side, side) * 0.5
-		ctrl.queue_redraw()
 	_stick_base.queue_redraw()
 	footprint_changed.emit(pad_height())
 
@@ -435,6 +365,9 @@ func _notification(what: int) -> void:
 func release_all() -> void:
 	_stick_finger = -1
 	_turbo_finger = -1
+	_brake_finger = -1
+	Controls.touch_active = false
+	Controls.touch_vector = Vector2.ZERO
 	_stick_vec = Vector2.ZERO
 	_stick_live_frames = 0
 	_turbo_live_frames = 0
@@ -450,9 +383,12 @@ func release_all() -> void:
 	_pause.queue_redraw()
 	_turbo.set_meta("held", false)
 	_turbo.queue_redraw()
+	if _brake != null:
+		_brake.set_meta("held", false)
+		_brake.queue_redraw()
 	if _stick_knob != null:
 		_center_knob()
-	for action in ["move_left", "move_right", "move_up", "move_down", "turbo"]:
+	for action in ["move_left", "move_right", "move_up", "move_down", "turbo", "brake"]:
 		if Input.is_action_pressed(action):
 			Input.action_release(action)
 
@@ -500,7 +436,7 @@ func _pointer(event: InputEvent) -> void:
 		pos = mb.position
 		pressed = mb.pressed
 	elif event is InputEventMouseMotion:
-		if _stick_finger < 0 and _turbo_finger < 0:
+		if _stick_finger < 0 and _turbo_finger < 0 and _brake_finger < 0:
 			return
 		index = 0
 		pos = (event as InputEventMouseMotion).position
@@ -528,6 +464,12 @@ func _pointer(event: InputEvent) -> void:
 			_turbo_finger = -1
 			_turbo.set_meta("held", false)
 			_turbo.queue_redraw()
+		return
+
+	if _brake_finger == index or (_brake_finger < 0 and is_press and _hit(_brake, pos)):
+		_brake_finger = index if pressed else -1
+		_brake.set_meta("held", pressed)
+		_brake.queue_redraw()
 		return
 
 	if is_press and _hit(_ride, pos):
@@ -635,13 +577,13 @@ func _end_pinch() -> void:
 
 ## True when a live finger at this index is steering or holding a pad.
 func _pad_owns(index: int) -> bool:
-	return index == _stick_finger or index == _turbo_finger
+	return index == _stick_finger or index == _turbo_finger or index == _brake_finger
 
 
 func _on_pad(pos: Vector2) -> bool:
 	if _hit_stick(pos):
 		return true
-	if _hit(_turbo, pos) or _hit(_ride, pos) or _hit(_pause, pos):
+	if _hit(_turbo, pos) or _hit(_brake, pos) or _hit(_ride, pos) or _hit(_pause, pos):
 		return true
 	# Anywhere inside the right-hand disc belongs to that pad, so a finger
 	# resting between the buttons does not start a camera pinch.
@@ -754,25 +696,34 @@ func _update_stick(pos: Vector2) -> void:
 	if v.length() > r:
 		v = v.normalized() * r
 	_stick_knob.position = _stick_base.size * 0.5 - _stick_knob.size * 0.5 + v
-	_stick_vec = v / r
-	if _stick_vec.length() < DEAD_ZONE:
-		_stick_vec = Vector2.ZERO
+	var raw := v / r
+	var dead := float(GameState.settings.get("stick_deadzone", 0.22))
+	var magnitude := raw.length()
+	_stick_vec = raw.normalized() * clampf((magnitude - dead) / (1.0 - dead), 0.0, 1.0) if magnitude > dead else Vector2.ZERO
+	Controls.touch_active = _stick_finger >= 0
+	Controls.touch_vector = _stick_vec
 
 
 ## The action the current deflection is driving, if any.
 func _stick_action() -> String:
-	if _stick_vec.y < -DEAD_ZONE:
+	if _stick_vec.y < -0.001:
 		return "move_up"
-	if _stick_vec.y > DEAD_ZONE:
+	if _stick_vec.y > 0.001:
 		return "move_down"
-	if _stick_vec.x < -DEAD_ZONE:
+	if _stick_vec.x < -0.001:
 		return "move_left"
-	if _stick_vec.x > DEAD_ZONE:
+	if _stick_vec.x > 0.001:
 		return "move_right"
 	return ""
 
 
 func _release_stick() -> void:
+	for action in ["move_left", "move_right", "move_up", "move_down"]:
+		if _holding.has(action):
+			_holding.erase(action)
+			Input.action_release(action)
+	Controls.touch_active = false
+	Controls.touch_vector = Vector2.ZERO
 	_stick_finger = -1
 	_stick_live_frames = 0
 	_stick_vec = Vector2.ZERO
@@ -808,18 +759,26 @@ func _process(_delta: float) -> void:
 		"move_left": false, "move_right": false,
 		"move_up": false, "move_down": false,
 		"turbo": _turbo_finger >= 0,
+		"brake": _brake_finger >= 0,
 	}
 	if input_mode == "dpad":
 		for action in _dpad:
 			want[action] = stick_live and _dpad[action]
 	else:
-		want["move_left"] = stick_live and _stick_vec.x < -DEAD_ZONE
-		want["move_right"] = stick_live and _stick_vec.x > DEAD_ZONE
-		want["move_up"] = stick_live and _stick_vec.y < -DEAD_ZONE
-		want["move_down"] = stick_live and _stick_vec.y > DEAD_ZONE
+		want["move_left"] = stick_live and _stick_vec.x < -0.001
+		want["move_right"] = stick_live and _stick_vec.x > 0.001
+		want["move_up"] = stick_live and _stick_vec.y < -0.001
+		want["move_down"] = stick_live and _stick_vec.y > 0.001
+	Controls.touch_active = stick_live
+	Controls.touch_vector = _stick_vec if input_mode == "stick" else Vector2(float(want["move_right"]) - float(want["move_left"]), float(want["move_down"]) - float(want["move_up"])).limit_length()
 	for action in want:
 		if want[action]:
-			Input.action_press(action)
+			var strength := 1.0
+			if input_mode == "stick" and action in ["move_left", "move_right"]:
+				strength = absf(_stick_vec.x)
+			elif input_mode == "stick" and action in ["move_up", "move_down"]:
+				strength = absf(_stick_vec.y)
+			Input.action_press(action, strength)
 			_holding[action] = true
 		elif _holding.has(action):
 			# Only release what we pressed. Releasing an action we merely
@@ -903,11 +862,8 @@ func _draw_dpad(b: Control) -> void:
 ## The pad is a rounded square: the three buttons fill it as a 2-over-1 grid,
 ## so the backing has to be the same shape or the buttons look like they
 ## spilled out of the circle they were drawn in.
-func _draw_cluster(b: Control) -> void:
-	var side := minf(b.size.x, b.size.y)
-	var box := Rect2((b.size - Vector2(side, side)) * 0.5, Vector2(side, side))
-	var radius := side * 0.14
-	b.draw_style_box(_pad_box(Color(0.12, 0.10, 0.16, 0.22), radius), box)
+func _draw_cluster(_b: Control) -> void:
+	pass # Individual buttons have their own clear hit targets.
 
 
 ## A rounded-rect StyleBox in one colour, so the square pad matches the round
@@ -933,18 +889,20 @@ func _draw_knob() -> void:
 
 
 func _draw_turbo(b: Control) -> void:
-	var c := b.size * 0.5
-	var r := b.size.x * 0.5 - 2.0
+	_draw_pedal(b, "BOOST", UITheme.GOLD)
+
+func _draw_brake(b: Control) -> void:
+	_draw_pedal(b, "BRAKE", UITheme.TERRACOTTA)
+
+func _draw_pedal(b: Control, text: String, colour: Color) -> void:
 	var held: bool = b.get_meta("held", false)
-	b.draw_circle(c, r, Color(0.91, 0.64, 0.24, 0.95) if held else Color(0.96, 0.93, 0.85, 0.72))
-	b.draw_arc(c, r, 0.0, TAU, 40, UITheme.INK, 3.0, true)
-	# Lightning bolt for boost.
-	var p := PackedVector2Array([
-		c + Vector2(6, -24), c + Vector2(-12, 3), c + Vector2(1, 3),
-		c + Vector2(-5, 24), c + Vector2(14, -4), c + Vector2(2, -4),
-	])
-	b.draw_colored_polygon(p, UITheme.INK)
-	b.draw_polyline(p + PackedVector2Array([p[0]]), UITheme.INK, 2.0)
+	var style := _pad_box(colour if held else UITheme.PAPER, b.size.x * 0.20)
+	style.border_color = UITheme.INK
+	b.draw_style_box(style, Rect2(Vector2.ZERO, b.size))
+	var font_size := maxi(12, int(b.size.x * 0.19))
+	var font := UITheme.BOLD_FONT
+	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	b.draw_string(font, Vector2((b.size.x - width) * 0.5, b.size.y * 0.5 + font_size * 0.35), text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, UITheme.INK)
 
 
 func _draw_ride(b: Control) -> void:
@@ -973,3 +931,15 @@ func _draw_pause(b: Control) -> void:
 	var w := r * 0.17
 	b.draw_rect(Rect2(c + Vector2(-w * 2.4, -r * 0.36), Vector2(w, r * 0.72)), UITheme.INK, true)
 	b.draw_rect(Rect2(c + Vector2(w * 1.4, -r * 0.36), Vector2(w, r * 0.72)), UITheme.INK, true)
+
+
+func _exit_tree() -> void:
+	if is_instance_valid(_ride):
+		release_all()
+
+
+static func layout_metrics(window_pixels: Vector2, density: float) -> Dictionary:
+	var scale := maxf(1.0, density)
+	var short_points := minf(window_pixels.x, window_pixels.y) / scale
+	return {"stick": clampf(short_points * PAD_SCREEN_SHARE, 112.0, 156.0) * scale,
+		"primary": 64.0 * scale, "toolbar": 48.0 * scale}

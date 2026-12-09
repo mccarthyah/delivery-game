@@ -44,6 +44,7 @@ const DEFAULT_SETTINGS := {
 	"shake_strength": 0.65,
 	"reduce_motion": false,
 	"toggle_turbo": false,
+	"handling": "steer", # Point to steer, or direct movement for comparison.
 	"stick_deadzone": 0.22,
 	"bindings": {},
 	"force_touch": false,      # pretend to be a touchscreen (capture + testing)
@@ -226,3 +227,6 @@ func load_game() -> void:
 	settings.stick_deadzone = clampf(float(settings.stick_deadzone), 0.05, 0.5)
 	if not settings.touch_controls in ["auto", "on", "off"]:
 		settings.touch_controls = "auto"
+
+	if not settings.handling in ["steer", "direct"]:
+		settings.handling = "steer"

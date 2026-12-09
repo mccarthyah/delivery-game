@@ -115,15 +115,8 @@ func _physics_process(delta: float) -> void:
 		move_and_slide()
 		return
 	if input_enabled:
-		dir = Vector3(
-			Input.get_axis("move_left", "move_right"), 0.0,
-			Input.get_axis("move_up", "move_down")
-		)
-		var keyboard := Input.get_vector("move_left", "move_right", "move_up", "move_down")
-		if keyboard.length() > 0.01:
-			dir = Vector3(keyboard.x, 0.0, keyboard.y)
-		if dir.length() > 1.0:
-			dir = dir.normalized()
+		var movement := Controls.movement_vector()
+		dir = Vector3(movement.x, 0.0, movement.y)
 	var boost := 1.0
 	if _turbo_wait_release and not Input.is_action_pressed("turbo"):
 		_turbo_wait_release = false
@@ -132,14 +125,19 @@ func _physics_process(delta: float) -> void:
 	var boosting := _turbo_latched if bool(GameState.settings.get("toggle_turbo", false)) else Input.is_action_pressed("turbo")
 	if input_enabled and boosting and not _turbo_wait_release:
 		boost = float(TIERS[tier]["turbo"]) if float(TIERS[tier]["turbo"]) > 0.0 else 1.0
-	var target_vel := dir * speed * boost
-	var accel := float(TIERS[tier]["accel"])
-	if dir.length_squared() < 0.001 or velocity.dot(target_vel) < 0.0:
-		accel = float(TIERS[tier]["braking"])
 	_impact_cooldown = maxf(0.0, _impact_cooldown - delta)
-	velocity.x = move_toward(velocity.x, target_vel.x, accel * delta)
-	velocity.z = move_toward(velocity.z, target_vel.z, accel * delta)
-	velocity.y = 0.0
+	var braking := input_enabled and Input.is_action_pressed("brake")
+	var steer := tier in [1, 2, 4] and String(GameState.settings.get("handling", "steer")) == "steer"
+	var motion := DeliveryHandling.step(Vector2(dir.x, dir.z), Vector2(velocity.x, velocity.z),
+		Vector2(facing.x, facing.z), TIERS[tier], delta, braking, boost, steer and input_enabled)
+	var planar_velocity: Vector2 = motion.velocity
+	velocity = Vector3(planar_velocity.x, 0.0, planar_velocity.y)
+	if input_enabled:
+		var heading: Vector2 = motion.heading
+		facing = Vector3(heading.x, 0.0, heading.y)
+		visual.rotation.y = atan2(facing.x, facing.z)
+		if tier == 4:
+			_shape.rotation.y = visual.rotation.y
 	var before_move := velocity
 	move_and_slide()
 	var lost := before_move.length() - velocity.length()
@@ -148,7 +146,7 @@ func _physics_process(delta: float) -> void:
 		hard_impact.emit(lost)
 
 	var planar := Vector2(velocity.x, velocity.z)
-	if planar.length() > 0.5:
+	if not input_enabled and planar.length() > 0.5:
 		var f := Vector3(velocity.x, 0.0, velocity.z).normalized()
 		if facing.dot(f) < -0.6:
 			facing = f

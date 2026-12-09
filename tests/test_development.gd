@@ -20,7 +20,7 @@ func _initialize() -> void:
 	gs.reset_progress()
 	var watchdog := create_timer(90.0)
 	watchdog.timeout.connect(func(): quit(1))
-	for test in ["test_saves", "test_inputs", "test_jobs", "test_driving", "test_traffic", "test_focus"]:
+	for test in ["test_saves", "test_inputs", "test_jobs", "test_driving", "test_control_response", "test_traffic", "test_focus"]:
 		if await call(test) != true:
 			failed += 1
 			push_error("Aborted test: " + test)
@@ -174,7 +174,7 @@ func test_driving() -> bool:
 			game.player._physics_process(0.25 / rate)
 		velocities.append(game.player.velocity.x)
 	check(absf(velocities[0] - velocities[1]) < 0.01, "braking agrees at 30 and 144 steps")
-	check(absf(velocities[0] - 12.0) < 0.1, "bicycle braking matches its configured rate")
+	check(absf(velocities[0] - maxf(0.0, 23.0 - game.player.TIERS[1].braking * 0.25)) < 0.1, "bicycle braking matches its configured rate")
 	game.player.set_physics_process(true)
 	var wall: Dictionary = game.city.buildings[0]
 	for candidate in game.city.buildings:
@@ -190,6 +190,76 @@ func test_driving() -> bool:
 		check(game.player.global_position.z > wall.z + wall.d * 0.5, "tier %d cannot tunnel through a building at maximum turbo" % tier)
 	game.queue_free()
 	await process_frame
+	return true
+
+
+func test_control_response() -> bool:
+	var handling = load("res://scripts/game/handling.gd")
+	var bike = DeliveryCatalog.VEHICLES[1].movement()
+	var car = DeliveryCatalog.VEHICLES[2].movement()
+	var semi = DeliveryCatalog.VEHICLES[4].movement()
+	var slow: Dictionary = handling.step(Vector2.UP * 0.25, Vector2.ZERO, Vector2.UP, bike, 1.0, false, 1.0, true)
+	var fast: Dictionary = handling.step(Vector2.UP, Vector2.ZERO, Vector2.UP, bike, 1.0, false, 1.0, true)
+	check(slow.velocity.length() < fast.velocity.length() * 0.4, "quarter stick gives a genuinely slower cruise")
+	var turning: Dictionary = handling.step(Vector2.RIGHT, Vector2.UP * 12.0, Vector2.UP, car, 0.1, false, 1.0, true)
+	check(turning.heading.dot(Vector2.RIGHT) < 0.9 and turning.heading.x > 0.0, "car starts a bounded turn instead of snapping sideways")
+	check(turning.velocity.normalized().dot(turning.heading) > 0.99, "vehicle travels along its heading")
+	var hauling: Dictionary = handling.step(Vector2.RIGHT, Vector2.UP * 12.0, Vector2.UP, semi, 0.1, false, 1.0, true)
+	check(hauling.heading.x < turning.heading.x, "semi turns more slowly than the car")
+	var backwards: Dictionary = handling.step(Vector2.DOWN, Vector2.ZERO, Vector2.UP, car, 0.25, false, 1.0, true)
+	check(backwards.velocity.y > 0.0 and backwards.heading.dot(Vector2.UP) > 0.99, "stopped car reverses without spinning around")
+	var stopping: Dictionary = handling.step(Vector2.DOWN, Vector2.UP * 12.0, Vector2.UP, car, 0.1, false, 1.0, true)
+	check(stopping.velocity.y < 0.0 and stopping.velocity.length() < 12.0, "opposite direction brakes a moving car before reversing")
+	var coast: Dictionary = handling.step(Vector2.ZERO, Vector2.UP * 14.0, Vector2.UP, bike, 0.1, false, 1.0, true)
+	var brake: Dictionary = handling.step(Vector2.ZERO, Vector2.UP * 14.0, Vector2.UP, bike, 0.1, true, 1.0, true)
+	check(brake.velocity.length() < coast.velocity.length(), "brake stops faster than releasing the stick")
+	game = load("res://scenes/game.tscn").instantiate()
+	var gs = root.get_node("GameState")
+	gs.settings.touch_controls = "on"
+	root.add_child(game)
+	await process_frame
+	game.set_physics_process(false)
+	game.player.frozen = true
+	var touch = game.get_node("TouchControls")
+	touch.release_all()
+	var normal: Dictionary = touch.layout_metrics(Vector2(390, 844), 1.0)
+	var retina: Dictionary = touch.layout_metrics(Vector2(1170, 2532), 3.0)
+	check(is_equal_approx(normal.stick, retina.stick / 3.0), "touch stick keeps the same logical size on a 3x phone")
+	check(is_equal_approx(retina.primary / 3.0, 64.0), "high-density screens retain 64-point pedals")
+	var centre: Vector2 = touch.stick_centre()
+	var press := InputEventScreenTouch.new()
+	press.index = 5
+	press.position = centre
+	press.pressed = true
+	touch.feed(press)
+	var drag := InputEventScreenDrag.new()
+	drag.index = 5
+	drag.position = centre + Vector2.RIGHT * touch.stick_radius() * 0.45
+	touch.feed(drag)
+	await process_frame
+	var controls = root.get_node("Controls")
+	var partial: float = controls.movement_vector().length()
+	drag.position = centre + Vector2.RIGHT * touch.stick_radius()
+	touch.feed(drag)
+	await process_frame
+	check(partial > 0.0 and partial < controls.movement_vector().length() * 0.5, "touch drag magnitude reaches gameplay without becoming a full-strength press")
+	press.pressed = false
+	touch.feed(press)
+	await process_frame
+	check(not controls.touch_active, "releasing the stick clears touch ownership")
+	var button: Control = touch.get_node("Root/Cluster/Brake")
+	press.index = 6
+	press.position = button.get_global_rect().get_center()
+	press.pressed = true
+	touch.feed(press)
+	await process_frame
+	check(Input.is_action_pressed("brake"), "touch brake drives the shared action")
+	touch.release_all()
+	check(not Input.is_action_pressed("brake"), "focus loss clears a held brake")
+	game.queue_free()
+	await process_frame
+	check(not controls.touch_active and controls.touch_vector == Vector2.ZERO, "leaving gameplay cannot retain a stale touch direction")
+	gs.settings.touch_controls = "off"
 	return true
 
 
