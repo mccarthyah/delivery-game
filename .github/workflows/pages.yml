@@ -90,6 +90,23 @@ jobs:
           cat dist/version.txt
           ls -lh dist
 
+          # The bookmark icon is an inlined data URI in the HTML shell. The
+          # export is a template substitution, so nothing else in the pipeline
+          # would notice if the head were rewritten and the links dropped: the
+          # game would still run perfectly with no icon. Check the shipped file,
+          # not the source, and check that each payload still decodes to a PNG.
+          python3 - <<'PY'
+          import base64, re, sys
+          html = open('dist/index.html', encoding='utf-8').read()
+          links = re.findall(r'rel="(?:icon|apple-touch-icon)"[^>]*base64,([^"]+)"', html)
+          if len(links) < 3:
+              sys.exit("expected 3 inlined icons in dist/index.html, found %d" % len(links))
+          for data in links:
+              if base64.b64decode(data)[:8] != b"\x89PNG\r\n\x1a\n":
+                  sys.exit("an inlined icon in dist/index.html is not a valid PNG")
+          print("inlined bookmark icons intact: %d" % len(links))
+          PY
+
       # Retention is deliberately short. These are build outputs of a commit
       # that is already in git and already deployed, so keeping them for the 90
       # day default only accumulates storage: 98 artifacts / 1.06 GB accumulated
