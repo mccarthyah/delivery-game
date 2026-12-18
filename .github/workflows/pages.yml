@@ -3,7 +3,11 @@ name: Web build → GitHub Pages
 on:
   push:
     branches:
-      - arena/00128c38-delivery-game
+      # A wildcard, not a literal branch name. Every session gets a fresh
+      # arena/<id>-delivery-game branch, and a hardcoded name silently meant a
+      # new branch ran no tests at all - the PR looked green with only the
+      # third-party check on it.
+      - "arena/**"
       - main
   workflow_dispatch:
 
